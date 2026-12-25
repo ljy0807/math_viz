@@ -94,7 +94,7 @@ bool main_menu() {
     read_accounts_from_file(); // 从文件读取账户信息和class_key
 
     while (true) {
-        cout << "欢迎使用《数学之美》管理系统" << endl;
+        cout << "欢迎使用math_Viz" << endl;
         cout << "请选择功能:" << endl;
         cout << "1. 登录" << endl; // 登录
         cout << "2. 注册" << endl; // 注册

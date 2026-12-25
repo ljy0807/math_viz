@@ -1,4 +1,4 @@
-# 数学之美课程设计 —— CMake 构建脚本（C++17 + MinGW g++）
+# math_Viz课程设计 —— CMake 构建脚本（C++17 + MinGW g++）
 # 用法：cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug
 cmake_minimum_required(VERSION 3.16)
 project(math_viz LANGUAGES CXX)

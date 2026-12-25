@@ -4,8 +4,8 @@
 using namespace std;
 void head()
 {
-    cout << "//---***********//---数学之美主菜单//---***********//" << endl;
-    cout << "1. 数学之美简介" << endl;
+    cout << "//---***********//math_Viz//---***********//" << endl;
+    cout << "1. 简介" << endl;
     cout << "2. 计算e" << endl;
     cout << "3. 计算π" << endl;
     cout << "4. 矩阵运算" << endl;
