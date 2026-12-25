@@ -101,6 +101,8 @@ Copy-Item data\accounts.example.txt data\accounts.txt
 
 远程仓库：<https://gitee.com/Dyemonth/math.git>（公开仓库），默认分支 `main`，远程名 `origin`。
 
+整理前远程 `main` 上的旧版 `MathViz` 提交没有删除，已完整备份到远程分支 `backup/mathviz-existing-main`；现在 `main` 对应这份规范的 `math_viz` 课程设计。
+
 本项目已经完成的首次初始化命令如下（仅供以后新建项目参考，当前仓库无需重复执行）：
 
 ```powershell
