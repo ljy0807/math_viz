@@ -1,0 +1,43 @@
+# CMake / 编译产物（build/、build-debug/、build-release/ 等都不提交）
+/build/
+/build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+
+# 可执行文件、目标文件、库文件等
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+*.out
+*.d
+*.ilk
+*.pdb
+*.idb
+*.exp
+*.stackdump
+
+# 旧版直接编译时留下的可执行文件目录
+/output/
+
+# VS Code 的本机配置（每位同学按自己的路径配置，不提交）
+.vscode/
+
+# 运行期真实账号数据：包含班级口令和明文密码，只保留在本地
+# data/accounts.example.txt 是假数据模板，仍会正常提交
+/data/accounts.txt
+/accounts.txt
+
+# 编辑器备份和系统临时文件
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
