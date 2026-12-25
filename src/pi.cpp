@@ -1,6 +1,6 @@
 // pi.cpp：计算 π 的两种方法实现
+#define _USE_MATH_DEFINES
 #include "pi.h"
-
 using namespace std;
 
 void pi_head()
