@@ -34,6 +34,12 @@ void solve_quadratic_equation() {
         double q = -0.5 * (b + copysign(sqrtRoot, b));
         double x1 = q / a;
         double x2 = c / q;
+        // 保持与原公式一致的输出顺序：a>0 时 x1 为较大根，a<0 时 x1 为较小根。
+        if ((a > 0 && x1 < x2) || (a < 0 && x1 > x2)) {
+            double tmp = x1;
+            x1 = x2;
+            x2 = tmp;
+        }
         cout << "一元二次方程的解x1=" << x1 << ", x2=" << x2 << endl;
     } else if (delta == 0) {
         double x = -b / den;

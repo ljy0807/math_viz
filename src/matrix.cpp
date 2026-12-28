@@ -67,6 +67,38 @@ bool inputMatrix(vector<vector<long long>>& matrix) {
     return true;
 }
 
+void printMatrix(const vector<vector<int>>& matrix) {
+    vector<vector<long long>> converted(matrix.size());
+    for (size_t i = 0; i < matrix.size(); i++) {
+        converted[i].assign(matrix[i].begin(), matrix[i].end());
+    }
+    printMatrix(converted);
+}
+
+bool inputMatrix(vector<vector<int>>& matrix) {
+    if (matrix.empty()) {
+        cout << "无效的矩阵!" << endl;
+        return false;
+    }
+    vector<vector<long long>> temp(matrix.size());
+    for (size_t i = 0; i < matrix.size(); i++) {
+        temp[i].resize(matrix[i].size());
+    }
+    if (!inputMatrix(temp)) {
+        return false;
+    }
+    for (size_t i = 0; i < matrix.size(); i++) {
+        for (size_t j = 0; j < matrix[i].size(); j++) {
+            if (temp[i][j] < numeric_limits<int>::min() || temp[i][j] > numeric_limits<int>::max()) {
+                cout << "输入的数字超出 int 范围!" << endl;
+                return false;
+            }
+            matrix[i][j] = static_cast<int>(temp[i][j]);
+        }
+    }
+    return true;
+}
+
 void mul() {
     cout << "矩阵乘法" << endl;
     int rows1, cols1, rows2, cols2;
