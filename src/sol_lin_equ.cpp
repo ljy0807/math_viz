@@ -4,6 +4,15 @@
 using namespace std;
 
 bool gaussianElimination(int n, vector<vector<double>>& A, vector<double>& b, vector<double>& x) {
+    // 记录每一行的尺度（该行最大绝对值），用相对判据判断主元是否可忽略，
+    // 避免像 diag(1e-12, 1e-12) 这种整体很小的良态方程组被误判为奇异。
+    vector<double> rowScale(n, 0.0);
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            rowScale[i] = max(rowScale[i], fabs(A[i][j]));
+        }
+    }
+
     for (int k = 0; k < n - 1; k++) {
         // 找到主元列中绝对值最大的元素
         int maxRow = k;
@@ -13,8 +22,8 @@ bool gaussianElimination(int n, vector<vector<double>>& A, vector<double>& b, ve
             }
         }
 
-        // 如果主元为零，矩阵可能是奇异的，无法求解
-        if (fabs(A[maxRow][k]) < 1e-10) {
+        // 如果主元相对于所在行的尺度可以忽略，矩阵可能是奇异的，无法求解
+        if (rowScale[maxRow] == 0.0 || fabs(A[maxRow][k]) <= 1e-12 * rowScale[maxRow]) {
             cout << "矩阵可能是奇异的，无法求解方程组。" << endl;
             return false;
         }
@@ -25,6 +34,7 @@ bool gaussianElimination(int n, vector<vector<double>>& A, vector<double>& b, ve
             for (int j = k; j < n; j++) {
                 swap(A[k][j], A[maxRow][j]);
             }
+            swap(rowScale[k], rowScale[maxRow]);
         }
 
         // 使用选中的主元进行消元
@@ -37,8 +47,8 @@ bool gaussianElimination(int n, vector<vector<double>>& A, vector<double>& b, ve
         }
     }
 
-    // 检查最后一列的主元是否为零
-    if (fabs(A[n - 1][n - 1]) < 1e-10) {
+    // 检查最后一列的主元是否相对于行尺度可忽略
+    if (rowScale[n - 1] == 0.0 || fabs(A[n - 1][n - 1]) <= 1e-12 * rowScale[n - 1]) {
         cout << "矩阵可能是奇异的，无法求解方程组。" << endl;
         return false;
     }
@@ -61,7 +71,15 @@ void solveLinearSystem() {
     int n;
 
     cout << "请输入方程组的未知数个数 n (n > 0): ";
-    cin >> n;
+    if (!(cin >> n)) {
+        if (cin.eof()) {
+            return;
+        }
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        cout << "输入错误: n 必须是正整数" << endl;
+        return;
+    }
 
     if (n <= 0) {
         cout << "输入错误: n 必须大于 0" << endl;
@@ -75,13 +93,29 @@ void solveLinearSystem() {
     cout << "请输入 " << n << " x " << n << " 的系数矩阵 A:" << endl;
     for (int i = 0; i < n; i++) {
         for (int j = 0; j < n; j++) {
-            cin >> A[i][j];
+            if (!(cin >> A[i][j])) {
+                if (cin.eof()) {
+                    return;
+                }
+                cin.clear();
+                cin.ignore(numeric_limits<streamsize>::max(), '\n');
+                cout << "输入错误: 系数矩阵元素必须是数字" << endl;
+                return;
+            }
         }
     }
 
     cout << "请输入常数项 b (共 " << n << " 个):" << endl;
     for (int i = 0; i < n; i++) {
-        cin >> b[i];
+        if (!(cin >> b[i])) {
+            if (cin.eof()) {
+                return;
+            }
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            cout << "输入错误: 常数项必须是数字" << endl;
+            return;
+        }
     }
 
     if (!gaussianElimination(n, A, b, x)) {

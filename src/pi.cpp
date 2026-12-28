@@ -21,6 +21,10 @@ int getValidInput(int min, int max, const string& prompt)
         cout << prompt;
         if (!(cin >> input) || input < min || input > max)
         {
+            if (cin.eof())
+            {
+                return -1; // 输入已结束
+            }
             cout << "输入无效，请输入一个" << min << "到" << max << "之间的整数。" << endl;
             cin.clear();
             cin.ignore(numeric_limits<streamsize>::max(), '\n');
@@ -36,6 +40,10 @@ int getValidInput(int min, int max, const string& prompt)
 void calculatePiLeibniz()
 {
     int terms = getValidInput(1, 100000000, "请输入要计算 pi 的项数: "); // 建议减少默认的最大项数，避免计算时间过长
+    if (terms < 0)
+    {
+        return;
+    }
     double pi_value = 0.0;
     for (int i = 0; i < terms; i++)
     {
@@ -50,6 +58,10 @@ void calculatePiLeibniz()
 void calculatePiCircumference()
 {
     int terms = getValidInput(3, 1000000, "请输入要计算 pi 的内接多边形的边数: "); // 建议减少默认的最大边数，避免计算结果不稳定
+    if (terms < 0)
+    {
+        return;
+    }
     double angle = M_PI / terms;
     double sin_value = sin(angle / 2);
     double pi_value = terms * 2 * sin_value; // 使用正确的公式计算

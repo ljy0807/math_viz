@@ -27,23 +27,29 @@ const char* accounts_file_path() {
 }
 
 bool check_key(string key) {
-    bool flag1 = false, flag2 =true, flag3 = true;
-    for(int i = 0; i < key.length(); i++) {
-        if(key[i] >= '0' && key[i] <= '9') {
-            flag1 = true;    // 密码中有数字字符  
-        }
-        if(key[i] >= 'A' && key[i] <= 'Z') {    
-            flag2 = false;    // 密码中有大写字母  
-        }
-        if(key[i] >= 'a' && key[i] <= 'z') {    
-            flag3 = false;    // 密码中有小写字母  
+    // 密码必须恰好为 12 位数字（与 README 中的规则一致）
+    if (key.length() != 12) {
+        return false;
+    }
+    for (size_t i = 0; i < key.length(); i++) {
+        if (key[i] < '0' || key[i] > '9') {
+            return false;
         }
     }
-    if(flag1 && flag2 && flag3 && key.length() ==12) {
-        return true;
-    } else {
-        return false;    // 密码不符合要求      
+    return true;
+}
+
+// 用户名不能为空、不能包含空白字符，否则会破坏 accounts.txt 按空格分列的格式
+static bool valid_username(const string& name) {
+    if (name.empty() || name.length() > 32) {
+        return false;
     }
+    for (size_t i = 0; i < name.length(); i++) {
+        if (isspace(static_cast<unsigned char>(name[i])) || name[i] == ' ') {
+            return false;
+        }
+    }
+    return true;
 }
 
 void read_accounts_from_file() {
@@ -78,16 +84,25 @@ void read_accounts_from_file() {
     fclose(fp);
 }
 
-void write_account_to_file(const string& name, const string& key) {
+bool write_account_to_file(const string& name, const string& key) {
     const char* path = accounts_file_path();
+    // 先用只读方式确认账号文件存在，避免在目录/文件缺失时生成缺少班级口令首行的文件
+    FILE* check = fopen(path, "r");
+    if (!check) {
+        cerr << "无法打开文件 " << path << endl;
+        return false;
+    }
+    fclose(check);
+
     FILE* fp = fopen(path, "a");
     if (!fp) {
         cerr << "无法打开文件 " << path << endl;
-        return;
+        return false;
     }
 
-    fprintf(fp, "%s %s\n", name.c_str(), key.c_str());
-    fclose(fp);
+    int written = fprintf(fp, "%s %s\n", name.c_str(), key.c_str());
+    int closed = fclose(fp);
+    return written > 0 && closed == 0;
 }
 
 bool main_menu() {
@@ -101,6 +116,9 @@ bool main_menu() {
         cout << "3. 退出" << endl; // 退出
         int choice;
      while (!(cin >> choice)) {
+    if (cin.eof()) {
+        return false; // 输入已结束，退出程序
+    }
     cin.clear(); // 清除错误标志位
     cin.ignore(numeric_limits<streamsize>::max(), '\n'); 
     cerr << "输入无效，请输入一个整数: ";
@@ -115,9 +133,13 @@ cin.ignore(numeric_limits<streamsize>::max(), '\n');
         case 1:
             // 登录
             cout << "请输入用户名: ";
-            getline(cin, input_name);
+            if (!getline(cin, input_name)) {
+                return false;
+            }
             cout << "请输入密码: ";
-            getline(cin, input_key);
+            if (!getline(cin, input_key)) {
+                return false;
+            }
             found = false;
             for(int i = 0; i < account_count; i++) {
                 if(accounts[i].name == input_name && accounts[i].key == input_key) {
@@ -134,22 +156,53 @@ cin.ignore(numeric_limits<streamsize>::max(), '\n');
             }
         case 2:
             // 注册
+            if (account_count >= 100) {
+                cout << "注册失败：账号数量已达上限(100)!" << endl;
+                break;
+            }
+            if (class_key.empty()) {
+                cout << "注册失败：账号数据文件不可用。" << endl;
+                break;
+            }
             cout << "请输入class_key: ";
-            getline(cin, input_class_key);
+            if (!getline(cin, input_class_key)) {
+                return false;
+            }
             if (input_class_key != class_key) {
                 cout << "class_key错误!" << endl;
                 break;
             }
             cout << "请输入用户名: ";
-            getline(cin, new_name);
+            if (!getline(cin, new_name)) {
+                return false;
+            }
+            if (!valid_username(new_name)) {
+                cout << "输入错误：用户名不能为空、不能超过32个字符且不能包含空格!" << endl;
+                break;
+            }
+            for (int i = 0; i < account_count; i++) {
+                if (accounts[i].name == new_name) {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) {
+                cout << "注册失败：用户名已存在!" << endl;
+                break;
+            }
             cout << "请输入密码: ";
-            getline(cin, new_key);
+            if (!getline(cin, new_key)) {
+                return false;
+            }
             if (check_key(new_key)) {
+                if (!write_account_to_file(new_name, new_key)) {
+                    cout << "注册失败：账号文件写入失败!" << endl;
+                    break;
+                }
                 accounts[account_count].name = new_name;
                 accounts[account_count].key = new_key;
                 account_count++;
                 cout << "注册成功!" << endl;
-                write_account_to_file(new_name, new_key);
             } else {
                 cout << "密码不符合要求!" << endl;
             }

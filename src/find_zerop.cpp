@@ -30,6 +30,10 @@ bool get_valid_input(double &value, const string &prompt)
         }
         else
         {
+            if (cin.eof())
+            {
+                return false; // 输入已结束，由调用方直接返回
+            }
             cout << endl
                  << "错误: 输入无效，请输入一个数字。" << endl;
             cin.clear();                                         // 清除错误标志

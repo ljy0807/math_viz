@@ -18,7 +18,8 @@ void defint_head()
 
 void def_int(double (*f)(double))
 {
-    double a, b, n;
+    double a, b;
+    int n;
     bool valid_input = false;
 
     while (!valid_input) {
@@ -26,6 +27,9 @@ void def_int(double (*f)(double))
         cin >> a >> b >> n;
 
         if (cin.fail()) {
+            if (cin.eof()) {
+                return;
+            }
             cerr << "错误: 输入无效，请输入数值。" << endl;
             cin.clear(); // 恢复 cin 的状态
             cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略无效输入
@@ -34,16 +38,19 @@ void def_int(double (*f)(double))
 
         if (a >= b) {
             cerr << "错误: 下界a必须小于上界b." << endl;
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
             continue;
         }
 
         if (n <= 0) {
             cerr << "错误: 精度n必须大于0." << endl;
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
             continue;
         }
 
         if (n > MAX_PRECISION) {
             cerr << "警告: 精度n设置过大,建议选择小于" << MAX_PRECISION << "的值以获得更好的性能和精度。" << endl;
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
             continue;
         }
 
@@ -85,17 +92,14 @@ double cos_x(double x)
 
 double tan_x(double x)
 {
-    double result = tan(x);
-    if (isnan(result) || isinf(result)) {
-        return 0.0; // 仍然返回0.0，但在def_int中处理
-    }
-    return result;
+    // 在 tan 的奇点（π/2 + kπ）处返回 NaN/Inf，由 def_int / derivative 统一判为无定义
+    return tan(x);
 }
 
 double ln_x(double x)
 {
     if (x <= 0) {
-        return 0.0; // 仍然返回0.0，但在def_int中处理
+        return numeric_limits<double>::quiet_NaN(); // x<=0 超出 ln 定义域，传播 NaN
     }
     return log(x);
 }

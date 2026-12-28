@@ -41,3 +41,6 @@ compile_commands.json
 *~
 .DS_Store
 Thumbs.db
+
+# 误拷贝产生的嵌套副本目录，不提交
+/codemath_lab/

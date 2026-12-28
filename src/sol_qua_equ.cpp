@@ -7,6 +7,9 @@ void solve_quadratic_equation() {
     double a, b, c;
     cout << "请分别输入一元二次方程的二次项系数a(a!=0), 一次项系数b, 常数项c:";
     while (!(cin >> a >> b >> c) || a == 0) {
+        if (cin.eof()) {
+            return;
+        }
         cin.clear(); // 清除错误标志
         cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略错误输入
         if(a == 0) {
@@ -20,11 +23,17 @@ void solve_quadratic_equation() {
     cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略错误输入
     double delta = b * b - 4 * a * c;
     double den = 2 * a; // 提取分母以减少计算量
+    // 保存并恢复输出格式，避免 fixed/setprecision 影响后续模块的输出
+    ios::fmtflags oldFlags = cout.flags();
+    streamsize oldPrecision = cout.precision();
     cout << fixed << setprecision(4);
     if (delta > 0) {
         double sqrtRoot = sqrt(delta); // 计算一次平方根以减少计算量
-        double x1 = (-b + sqrtRoot) / den;
-        double x2 = (-b - sqrtRoot) / den;
+        // 数值稳定的求根公式：q = -0.5*(b + sign(b)*sqrt(delta))，
+        // 两根取 q/a 和 c/q，避免 b 与 sqrt(delta) 接近时发生灾难性相消。
+        double q = -0.5 * (b + copysign(sqrtRoot, b));
+        double x1 = q / a;
+        double x2 = c / q;
         cout << "一元二次方程的解x1=" << x1 << ", x2=" << x2 << endl;
     } else if (delta == 0) {
         double x = -b / den;
@@ -33,8 +42,10 @@ void solve_quadratic_equation() {
         cout << "一元二次方程有两个虚根" << endl;
         double sqrtRoot = sqrt(-delta); // 计算一次平方根以减少计算量
         double realPart = -b / den;
-        double imagPart = sqrtRoot / den;
+        double imagPart = fabs(sqrtRoot / den); // 虚部取正，避免出现 "+-1.0000i"
         cout << "x1=" << realPart << "+" << imagPart << "i, "
              << "x2=" << realPart << "-" << imagPart << "i" << endl;
     }
+    cout.flags(oldFlags);
+    cout.precision(oldPrecision);
 }

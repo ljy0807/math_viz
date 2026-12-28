@@ -3,6 +3,19 @@
 
 using namespace std;
 
+// 矩阵元素改用 long long，并在加、减、乘时检查 64 位有符号整数溢出。
+static bool checkedAdd(long long x, long long y, long long& out) {
+    return !__builtin_add_overflow(x, y, &out);
+}
+
+static bool checkedSub(long long x, long long y, long long& out) {
+    return !__builtin_sub_overflow(x, y, &out);
+}
+
+static bool checkedMul(long long x, long long y, long long& out) {
+    return !__builtin_mul_overflow(x, y, &out);
+}
+
 void matrix_head() {
     cout << "矩阵运算" << endl;
     cout << "1. 矩阵乘法" << endl;
@@ -14,13 +27,13 @@ void matrix_head() {
     cout << "请输入您的选择：";
 }
 
-void printMatrix(const vector<vector<int>>& matrix) {
+void printMatrix(const vector<vector<long long>>& matrix) {
     if (matrix.empty()) {
         cout << "无效的矩阵!" << endl;
         return;
     }
     for (const auto& row : matrix) {
-        for (int val : row) {
+        for (long long val : row) {
             cout << val << " ";
         }
         cout << endl;
@@ -28,7 +41,7 @@ void printMatrix(const vector<vector<int>>& matrix) {
     cout << endl;
 }
 
-bool inputMatrix(vector<vector<int>>& matrix) {
+bool inputMatrix(vector<vector<long long>>& matrix) {
     if (matrix.empty()) {
         cout << "无效的矩阵!" << endl;
         return false;
@@ -74,23 +87,29 @@ void mul() {
         return;
     }
 
-    vector<vector<int>> matrix1(rows1, vector<int>(cols1));
+    vector<vector<long long>> matrix1(rows1, vector<long long>(cols1));
     if (!inputMatrix(matrix1)) {
         return;
     }
 
-    vector<vector<int>> matrix2(rows2, vector<int>(cols2));
+    vector<vector<long long>> matrix2(rows2, vector<long long>(cols2));
     if (!inputMatrix(matrix2)) {
         return;
     }
 
-    vector<vector<int>> result(rows1, vector<int>(cols2, 0));
+    vector<vector<long long>> result(rows1, vector<long long>(cols2, 0));
 
     for (int i = 0; i < rows1; i++) {
         for (int j = 0; j < cols2; j++) {
+            long long sum = 0;
             for (int k = 0; k < cols1; k++) {
-                result[i][j] += matrix1[i][k] * matrix2[k][j];
+                long long product = 0;
+                if (!checkedMul(matrix1[i][k], matrix2[k][j], product) || !checkedAdd(sum, product, sum)) {
+                    cout << "错误: 矩阵乘法结果超出 64 位整数范围！" << endl;
+                    return;
+                }
             }
+            result[i][j] = sum;
         }
     }
 
@@ -118,20 +137,23 @@ void add() {
         return;
     }
 
-    vector<vector<int>> matrix1(rows1, vector<int>(cols1));
+    vector<vector<long long>> matrix1(rows1, vector<long long>(cols1));
     if (!inputMatrix(matrix1)) {
         return;
     }
 
-    vector<vector<int>> matrix2(rows2, vector<int>(cols2));
+    vector<vector<long long>> matrix2(rows2, vector<long long>(cols2));
     if (!inputMatrix(matrix2)) {
         return;
     }
 
-    vector<vector<int>> result(rows1, vector<int>(cols1));
+    vector<vector<long long>> result(rows1, vector<long long>(cols1));
     for (int i = 0; i < rows1; i++) {
         for (int j = 0; j < cols1; j++) {
-            result[i][j] = matrix1[i][j] + matrix2[i][j];
+            if (!checkedAdd(matrix1[i][j], matrix2[i][j], result[i][j])) {
+                cout << "错误: 矩阵加法结果超出 64 位整数范围！" << endl;
+                return;
+            }
         }
     }
 
@@ -148,7 +170,7 @@ void sub() {
         return;
     }
 
-    vector<vector<int>> matrix1(rows1, vector<int>(cols1));
+    vector<vector<long long>> matrix1(rows1, vector<long long>(cols1));
     if (!inputMatrix(matrix1)) {
         return;
     }
@@ -164,15 +186,18 @@ void sub() {
         return;
     }
 
-    vector<vector<int>> matrix2(rows2, vector<int>(cols2));
+    vector<vector<long long>> matrix2(rows2, vector<long long>(cols2));
     if (!inputMatrix(matrix2)) {
         return;
     }
 
-    vector<vector<int>> result(rows1, vector<int>(cols1));
+    vector<vector<long long>> result(rows1, vector<long long>(cols1));
     for (int i = 0; i < rows1; i++) {
         for (int j = 0; j < cols1; j++) {
-            result[i][j] = matrix1[i][j] - matrix2[i][j];
+            if (!checkedSub(matrix1[i][j], matrix2[i][j], result[i][j])) {
+                cout << "错误: 矩阵减法结果超出 64 位整数范围！" << endl;
+                return;
+            }
         }
     }
 
@@ -202,13 +227,13 @@ void power() {
 
     original_n = n; // 保存原始指数值
 
-    vector<vector<int>> matrix(rows, vector<int>(cols));
+    vector<vector<long long>> matrix(rows, vector<long long>(cols));
     if (!inputMatrix(matrix)) {
         return;
     }
 
-    vector<vector<int>> result(rows, vector<int>(cols, 0));
-    vector<vector<int>> temp(rows, vector<int>(cols));
+    vector<vector<long long>> result(rows, vector<long long>(cols, 0));
+    vector<vector<long long>> temp(rows, vector<long long>(cols));
 
     for (int i = 0; i < rows; i++) {
         for (int j = 0; j < cols; j++) {
@@ -225,26 +250,40 @@ void power() {
 
     while (n > 0) {
         if (n % 2 == 1) {
-            vector<vector<int>> newResult(rows, vector<int>(cols, 0));
+            vector<vector<long long>> newResult(rows, vector<long long>(cols, 0));
             for (int i = 0; i < rows; i++) {
                 for (int j = 0; j < cols; j++) {
+                    long long sum = 0;
                     for (int k = 0; k < cols; k++) {
-                        newResult[i][j] += result[i][k] * temp[k][j];
+                        long long product = 0;
+                        if (!checkedMul(result[i][k], temp[k][j], product) || !checkedAdd(sum, product, sum)) {
+                            cout << "错误: 矩阵幂运算结果超出 64 位整数范围！" << endl;
+                            return;
+                        }
                     }
+                    newResult[i][j] = sum;
                 }
             }
             result = move(newResult);
         }
 
-        vector<vector<int>> newTemp(rows, vector<int>(cols, 0));
-        for (int i = 0; i < rows; i++) {
-            for (int j = 0; j < cols; j++) {
-                for (int k = 0; k < cols; k++) {
-                    newTemp[i][j] += temp[i][k] * temp[k][j];
+        if (n > 1) {
+            vector<vector<long long>> newTemp(rows, vector<long long>(cols, 0));
+            for (int i = 0; i < rows; i++) {
+                for (int j = 0; j < cols; j++) {
+                    long long sum = 0;
+                    for (int k = 0; k < cols; k++) {
+                        long long product = 0;
+                        if (!checkedMul(temp[i][k], temp[k][j], product) || !checkedAdd(sum, product, sum)) {
+                            cout << "错误: 矩阵幂运算结果超出 64 位整数范围！" << endl;
+                            return;
+                        }
+                    }
+                    newTemp[i][j] = sum;
                 }
             }
+            temp = move(newTemp);
         }
-        temp = move(newTemp);
 
         n /= 2;
     }
@@ -262,12 +301,12 @@ void transpose() {
         return;
     }
 
-    vector<vector<int>> matrix(rows, vector<int>(cols));
+    vector<vector<long long>> matrix(rows, vector<long long>(cols));
     if (!inputMatrix(matrix)) {
         return;
     }
 
-    vector<vector<int>> result(cols, vector<int>(rows));
+    vector<vector<long long>> result(cols, vector<long long>(rows));
     for (int i = 0; i < rows; i++) {
         for (int j = 0; j < cols; j++) {
             result[j][i] = matrix[i][j];

@@ -18,15 +18,32 @@ void derivative(double (*func)(double)) {
     double h = 1e-6;
     cout << "请输入要进行求导的函数的点x: ";
     while (!(cin >> x)) {
+        if (cin.eof()) {
+            return;
+        }
         cout << "输入无效，请输入一个数字: ";
-        cin.clear(); 
+        cin.clear();
         cin.ignore(numeric_limits<streamsize>::max(), '\n');
     }
     cout << "请输入步长h(步长越小,误差越小,但计算时间越长,建议h的取值在1e-6到1e-3之间): ";
     while (!(cin >> h) || h <= 0) {
+        if (cin.eof()) {
+            return;
+        }
         cout << "输入无效，请输入一个大于零的数字: ";
-        cin.clear();  
-        cin.ignore(numeric_limits<streamsize>::max(), '\n'); 
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
     }
-    cout << "求导结果为: " << (func(x+h) - func(x-h)) / (2*h) << endl;
+    double leftValue = func(x - h);
+    double rightValue = func(x + h);
+    if (!isfinite(leftValue) || !isfinite(rightValue)) {
+        cout << "错误: 函数在 x 附近无定义（超出定义域或出现无穷值），无法求导。" << endl;
+        return;
+    }
+    double result = (rightValue - leftValue) / (2 * h);
+    if (!isfinite(result)) {
+        cout << "错误: 求导结果无效（可能步长过小导致相消或函数值溢出）。" << endl;
+        return;
+    }
+    cout << "求导结果为: " << result << endl;
 }

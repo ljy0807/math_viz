@@ -15,7 +15,7 @@ extern int account_count;       // 已读入的账号数量
 bool check_key(std::string key);
 // 从 accounts.txt 读取班级口令和账号信息
 void read_accounts_from_file();
-// 把新注册的账号追加写入 accounts.txt
-void write_account_to_file(const std::string& name, const std::string& key);
+// 把新注册的账号追加写入 accounts.txt，写入成功返回 true
+bool write_account_to_file(const std::string& name, const std::string& key);
 // 登录/注册界面，返回是否登录成功并进入主菜单
 bool main_menu();

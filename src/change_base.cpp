@@ -11,22 +11,52 @@ void changeBase() {
     cout << "进制转换" << endl;
     string num;
     cout << "请输入要转换的数字：";
-    cin >> num;
+    if (!(cin >> num)) {
+        return; // 输入结束
+    }
+    if (num.empty()) {
+        displayErrorMessage("输入的数字不能为空!");
+        return;
+    }
 
-    int inBase, outBase;
+    int inBase = 0, outBase = 0;
     cout << "请输入输入数字的进制(2到36之间):";
-    cin >> inBase;
+    if (!(cin >> inBase)) {
+        if (cin.eof()) {
+            return;
+        }
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        displayErrorMessage("输入无效，必须是整数且在指定范围内!");
+        return;
+    }
     cout << "请输入输出数字的进制(2到36之间):";
-    cin >> outBase;
+    if (!(cin >> outBase)) {
+        if (cin.eof()) {
+            return;
+        }
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        displayErrorMessage("输入无效，必须是整数且在指定范围内!");
+        return;
+    }
 
     if (inBase < MIN_BASE || inBase > MAX_BASE || outBase < MIN_BASE || outBase > MAX_BASE) {
         displayErrorMessage("进制必须在2到36之间!");
         return;
     }
 
-    int outType;
+    int outType = 0;
     cout << "输出为大写/小写字母？(1/2):";
-    cin >> outType;
+    if (!(cin >> outType)) {
+        if (cin.eof()) {
+            return;
+        }
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        displayErrorMessage("输入无效，必须是整数且在指定范围内!");
+        return;
+    }
 
     if (outType != 1 && outType != 2) {
         displayErrorMessage("输出类型必须为1或2!");

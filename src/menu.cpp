@@ -3,16 +3,28 @@
 
 using namespace std;
 
+// 读取一个菜单选项：非法输入时清理流并重试，输入结束时返回 false，避免死循环。
+static bool readChoice(int& choice)
+{
+    while (!(cin >> choice)) {
+        if (cin.eof()) {
+            return false;
+        }
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        wa();
+    }
+    return true;
+}
+
 bool menu()
 {
     head();
     int choice;
     ch();
-     while (!(cin >> choice)) {
-    cin.clear();
-    cin.ignore(numeric_limits<streamsize>::max(), '\n'); 
-    wa();
-}
+    if (!readChoice(choice)) {
+        return false; // 输入已结束，退出程序
+    }
     switch (choice)
     {
     case 1:
@@ -27,7 +39,9 @@ bool menu()
         {
             pi_head();
             ch();
-            cin >> choice1;
+            if (!readChoice(choice1)) {
+                break;
+            }
             if (choice1 == 1)
                 calculatePiLeibniz();
             else if (choice1 == 2)
@@ -44,7 +58,9 @@ bool menu()
         {
             matrix_head();
             ch();
-            cin >> choice2;
+            if (!readChoice(choice2)) {
+                break;
+            }
             if (choice2 == 1)
                 mul();
             else if (choice2 == 2)
@@ -67,7 +83,9 @@ bool menu()
         {
             defint_head();
             ch();
-            cin >> choice3;
+            if (!readChoice(choice3)) {
+                break;
+            }
             if (choice3 == 1)
                 def_int(x2);
             else if (choice3 == 2)
@@ -92,7 +110,9 @@ bool menu()
         {
             diff_head();
             ch();
-            cin >> choice4;
+            if (!readChoice(choice4)) {
+                break;
+            }
             if (choice4 == 1)
                 derivative(x2);
             else if (choice4 == 2)
@@ -121,7 +141,9 @@ bool menu()
         {
             find_zerohead();
             ch();
-            cin >> choice5;
+            if (!readChoice(choice5)) {
+                break;
+            }
             if (choice5 == 1)
                 find_zero(t1);
             else if (choice5 == 2)
@@ -143,7 +165,9 @@ bool menu()
         {
             findmp_head();
             ch();
-            cin >> choice6;
+            if (!readChoice(choice6)) {
+                break;
+            }
             if (choice6 == 1)
                 find_extremum(f);
             else if (choice6 == 2)

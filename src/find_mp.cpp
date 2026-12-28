@@ -16,111 +16,91 @@ void findmp_head()
 void find_extremum(double (*func)(double))
 {
     double x_opt, f_opt;
-    double tol = 1e-6; // 增加容差值
     int find_min = 1; // 1表示寻找最小值，0表示寻找最大值
-    // 输入寻找极值的类型
+    // 输入寻找极值的类型（只读一次，再循环校验）
     cout << "请输入寻找极值的类型(1表示最小值,0表示最大值): " << endl;
-    cin >> find_min;
     while (!(cin >> find_min) || (find_min != 1 && find_min != 0)) {
-    cin.clear(); // 清除错误标志位
-    cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
-    cerr << "输入类型无效，请输入1（最小值）或0（最大值）: ";
-}
+        if (cin.eof()) {
+            return;  // 输入结束，直接返回，避免死循环
+        }
+        cin.clear(); // 清除错误标志位
+        cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
+        cerr << "输入类型无效，请输入1（最小值）或0（最大值）: ";
+    }
 
-    // 输入搜索区间 [a, b]
+    // 输入搜索区间 [a, b]（每个数只读一次，再循环校验）
     double a, b;
     cout << "请输入搜索区间[a, b]: " << endl;
-    cin >> a >> b; // 修正输入操作符
-    // 检查输入是否有效
-    while (!(cin >> a >> b) || (a >= b)) {
-    cin.clear(); // 清除错误标志位
-    cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
-    cerr << "输入区间无效，请输入有效的搜索区间 [a, b]，其中 a < b: ";
-}
+    while (!(cin >> a >> b) || !(a < b)) {
+        if (cin.eof()) {
+            return;
+        }
+        cin.clear(); // 清除错误标志位
+        cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
+        cerr << "输入区间无效，请输入有效的搜索区间 [a, b]，其中 a < b: ";
+    }
 
-    double mid, f_mid, f_left, f_right;
-    double left = a;
-    double right = b;
-    f_left = func(left);
-    f_right = func(right);
-    int iteration_limit = 1000; // 设置最大迭代次数以防止无限循环
-    int iteration_count = 0;
-    while (fabs(right - left) > tol && iteration_count < iteration_limit)
-    {
-        mid = (left + right) * 0.5;
-        double delta = (right - left) * 0.05; // 动态调整步长
-        double new_left = mid - delta;
-        double new_right = mid + delta;
-        f_mid = func(mid);
-        // 如果新的边界与旧的边界不同，则重新计算函数值
-        if (new_left >= left && new_left <= right)
-        {
-            f_left = func(new_left);
-        }
-        if (new_right >= left && new_right <= right)
-        {
-            f_right = func(new_right);
-        }
-        if (find_min == 1)
-        {
-            if (f_left < f_mid)
-            {
-                right = mid; // 更新right
-            }
-            else if (f_right < f_mid)
-            {
-                left = mid; // 更新left
-            }
-            else
-            {
-                // 确保区间收缩
-                if (fabs(f_left - f_mid) < fabs(f_right - f_mid))
-                {
-                    right = new_right;
-                }
-                else
-                {
-                    left = new_left;
-                }
-            }
-        }
-        else
-        {
-            if (f_left > f_mid)
-            {
-                right = mid; // 更新right
-            }
-            else if (f_right > f_mid)
-            {
-                left = mid; // 更新left
-            }
-            else
-            {
-                // 确保区间收缩
-                if (fabs(f_left - f_mid) > fabs(f_right - f_mid))
-                {
-                    right = new_right;
-                }
-                else
-                {
-                    left = new_left;
-                }
-            }
-        }
-        iteration_count++;
+    // 闭区间上的全局最值：先等距采样定位到最优网格点，再在其邻域内用黄金分割细化，
+    // 这样单调函数、凸函数都能正确取到端点或内部最值点。
+    auto better = [find_min](double x, double y) {
+        return find_min == 1 ? x < y : x > y;
+    };
+    const int samples = 2000;
+    double bestX = a;
+    double bestF = func(a);
+    if (!isfinite(bestF)) {
+        cout << "错误: 函数在区间内存在无定义点。" << endl;
+        return;
     }
-    x_opt = (left + right) * 0.5;
-    f_opt = func(x_opt);
-    // 检查是否找到有效极值点
-    if (iteration_count < iteration_limit)
-    {
-        cout << "极值点为：" << x_opt << endl;
-        cout << "极值值为：" << f_opt << endl;
+    int bestIndex = 0;
+    for (int i = 0; i <= samples; i++) {
+        double x = a + (b - a) * i / samples;
+        double fx = func(x);
+        if (!isfinite(fx)) {
+            cout << "错误: 函数在区间内存在无定义点。" << endl;
+            return;
+        }
+        if (better(fx, bestF)) {
+            bestF = fx;
+            bestX = x;
+            bestIndex = i;
+        }
     }
-    else
-    {
-        cout << "在给定区间内未找到有效的极值点或达到最大迭代次数" << endl;
+
+    double left = a + (b - a) * max(0, bestIndex - 1) / samples;
+    double right = a + (b - a) * min(samples, bestIndex + 1) / samples;
+    const double ratio = (sqrt(5.0) - 1.0) / 2.0;
+    double x1 = right - ratio * (right - left);
+    double x2 = left + ratio * (right - left);
+    double f1 = func(x1);
+    double f2 = func(x2);
+    for (int iter = 0; iter < 200 && right - left > 1e-12; iter++) {
+        bool moveLeft = (find_min == 1) ? (f1 < f2) : (f1 > f2);
+        if (moveLeft) {
+            right = x2;
+            x2 = x1;
+            f2 = f1;
+            x1 = right - ratio * (right - left);
+            f1 = func(x1);
+        } else {
+            left = x1;
+            x1 = x2;
+            f1 = f2;
+            x2 = left + ratio * (right - left);
+            f2 = func(x2);
+        }
     }
+    double refinedX = (left + right) * 0.5;
+    double refinedF = func(refinedX);
+    if (isfinite(refinedF) && better(refinedF, bestF)) {
+        bestX = refinedX;
+        bestF = refinedF;
+    }
+
+    x_opt = bestX;
+    f_opt = bestF;
+    cout << "极值点为：" << x_opt << endl;
+    cout << "极值值为：" << f_opt << endl;
 }
 
 double f(double x)

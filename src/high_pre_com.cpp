@@ -295,123 +295,142 @@ big_int applyOp(const big_int& left, const big_int& right, char op)
     }
 }
 
+namespace {
+
+// 递归下降表达式解析器：先做词法和语法检查，再在检查过的位置上求值，
+// 因此不会出现操作数不足却弹栈的情况。
+struct expr_parser {
+    const string& text;
+    size_t pos;
+
+    explicit expr_parser(const string& source) : text(source), pos(0) {}
+
+    void skipSpaces()
+    {
+        while (pos < text.size() && isspace(static_cast<unsigned char>(text[pos]))) {
+            ++pos;
+        }
+    }
+
+    char peek()
+    {
+        skipSpaces();
+        return pos < text.size() ? text[pos] : '\0';
+    }
+
+    bool atEnd()
+    {
+        return peek() == '\0';
+    }
+
+    // expression := term (('+' | '-') term)*
+    big_int parseExpression()
+    {
+        big_int value = parseTerm();
+        while (true) {
+            char op = peek();
+            if (op != '+' && op != '-') {
+                return value;
+            }
+            ++pos;
+            big_int right = parseTerm();
+            value = applyOp(value, right, op);
+        }
+    }
+
+    // term := factor (('*' | '/') factor)*
+    big_int parseTerm()
+    {
+        big_int value = parseFactor();
+        while (true) {
+            char op = peek();
+            if (op != '*' && op != '/') {
+                return value;
+            }
+            ++pos;
+            big_int right = parseFactor();
+            value = applyOp(value, right, op);
+        }
+    }
+
+    // factor := ('+' | '-') factor | primary
+    big_int parseFactor()
+    {
+        char c = peek();
+        if (c == '+') {
+            ++pos;
+            return parseFactor();
+        }
+        if (c == '-') {
+            ++pos;
+            return big_int_neg(parseFactor());
+        }
+        return parsePrimary();
+    }
+
+    // primary := 非负整数 | '(' expression ')' 等三种括号
+    big_int parsePrimary()
+    {
+        char c = peek();
+        if (c == '(' || c == '[' || c == '{') {
+            ++pos;
+            char expected = (c == '(') ? ')' : (c == '[') ? ']' : '}';
+            big_int value = parseExpression();
+            if (peek() != expected) {
+                throw invalid_argument("括号不匹配");
+            }
+            ++pos;
+            return value;
+        }
+        if (c == ')' || c == ']' || c == '}') {
+            throw invalid_argument("括号不匹配");
+        }
+        if (!isdigit(static_cast<unsigned char>(c))) {
+            if (c == '\0') {
+                throw invalid_argument("表达式不完整");
+            }
+            throw invalid_argument("表达式格式错误");
+        }
+
+        string digits;
+        while (pos < text.size() && isdigit(static_cast<unsigned char>(text[pos]))) {
+            digits.push_back(text[pos]);
+            ++pos;
+        }
+        istringstream numberStream(digits);
+        big_int value;
+        if (!big_int_read(numberStream, value)) {
+            throw invalid_argument("数字格式错误");
+        }
+        return value;
+    }
+};
+
+}  // namespace
+
 void evaluateExpression()
 {
-    // 运算符优先级表，数字越大优先级越高；括号在入栈时单独处理。
-    static const map<char, int> opPrecedence = {
-        {'+', 1}, {'-', 1},
-        {'*', 2}, {'/', 2},
-        {'(', 0}, {')', 0},
-        {'[', 0}, {']', 0},
-        {'{', 0}, {'}', 0}
-    };
-
     // 菜单用 cin >> choice 读入选项，这里丢弃该行剩余的换行符。
     cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
-    bool validExpression = false;
-    string expression;
-    while (!validExpression) {
+    while (true) {
+        cout << "请输入表达式： ";
+        string expression;
+        if (!getline(cin, expression)) {
+            return;  // 输入已结束，返回主菜单，避免在文件末尾死循环
+        }
         try {
-            stack<big_int> values;
-            stack<char> ops;
-            stack<char> brackets;
-
-            cout << "请输入表达式： ";
-            if (!getline(cin, expression)) {
-                return;  // 输入已结束，返回主菜单，避免在文件末尾死循环
-            }
-            istringstream iss(expression);
-            string token;
-
-            while (iss >> token) {
-                for (size_t i = 0; i < token.size(); ++i) {
-                    char c = token[i];
-
-                    // 处理数字（支持括号后的负号，如 (-5)）。
-                    if (isdigit(static_cast<unsigned char>(c)) ||
-                        (c == '-' && (i == 0 || token[i - 1] == '(' || token[i - 1] == '[' || token[i - 1] == '{'))) {
-                        size_t start = i;
-                        while (i < token.size() && (isdigit(static_cast<unsigned char>(token[i])) || (i == start && token[i] == '-'))) {
-                            ++i;
-                        }
-                        istringstream numStream(token.substr(start, i - start));
-                        big_int number;
-                        if (!big_int_read(numStream, number)) {
-                            throw invalid_argument("数字格式错误");
-                        }
-                        values.push(number);
-                        --i;
-                    }
-                    // 处理左括号。
-                    else if (c == '(' || c == '[' || c == '{') {
-                        ops.push(c);
-                        brackets.push(c);
-                    }
-                    // 处理右括号并计算到与之匹配的左括号为止。
-                    else if (c == ')' || c == ']' || c == '}') {
-                        char expected = (c == ')') ? '(' : (c == ']') ? '[' : '{';
-                        if (brackets.empty() || brackets.top() != expected) {
-                            throw invalid_argument("括号不匹配");
-                        }
-                        brackets.pop();
-
-                        while (!ops.empty() && ops.top() != expected) {
-                            char op = ops.top();
-                            ops.pop();
-                            big_int val2 = values.top();
-                            values.pop();
-                            big_int val1 = values.top();
-                            values.pop();
-                            values.push(applyOp(val1, val2, op));
-                        }
-                        ops.pop();  // 弹出左括号
-                    }
-                    // 处理四则运算符：先算完栈中优先级不低于它的运算。
-                    else if (opPrecedence.count(c) != 0) {
-                        while (!ops.empty() && opPrecedence.at(ops.top()) >= opPrecedence.at(c)) {
-                            char op = ops.top();
-                            ops.pop();
-                            big_int val2 = values.top();
-                            values.pop();
-                            big_int val1 = values.top();
-                            values.pop();
-                            values.push(applyOp(val1, val2, op));
-                        }
-                        ops.push(c);
-                    } else {
-                        throw invalid_argument("无效字符: " + string(1, c));
-                    }
-                }
-            }
-
-            if (!brackets.empty()) {
-                throw invalid_argument("缺少闭合括号");
-            }
-
-            // 处理栈中剩余运算。
-            while (!ops.empty()) {
-                char op = ops.top();
-                ops.pop();
-                big_int val2 = values.top();
-                values.pop();
-                big_int val1 = values.top();
-                values.pop();
-                values.push(applyOp(val1, val2, op));
-            }
-
-            if (values.size() != 1) {
+            expr_parser parser(expression);
+            big_int result = parser.parseExpression();
+            if (!parser.atEnd()) {
                 throw invalid_argument("表达式格式错误");
             }
-
-            big_int result = values.top();
             cout << "计算结果： ";
             big_int_print(cout, result);
             cout << endl;
-            validExpression = true;
+            return;
         } catch (const exception& e) {
             cerr << "错误: " << e.what() << endl;
-            validExpression = false;  // 允许重新输入表达式
         }
     }
 }
