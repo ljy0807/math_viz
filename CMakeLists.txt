@@ -1,9 +1,9 @@
-# math_Viz课程设计 —— CMake 构建脚本（C++17 + MinGW g++）
+# math_viz 课程设计与可视化核心 —— CMake 构建脚本（C++17）
 # 用法：cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug
 cmake_minimum_required(VERSION 3.16)
 project(math_viz LANGUAGES CXX)
 
-# 开启 C++17；编译器需支持该标准（本机为 TDM-GCC 9.2.0，已验证）。
+# 开启 C++17；源码统一按 UTF-8 保存与输出。
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -20,10 +20,8 @@ target_include_directories(math_viz PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
-# Windows 下的 MinGW 把源文件中的 UTF-8 中文转换成 GBK 写入程序，
-# 这样默认代码页为 GBK 的控制台可以直接显示中文提示。
 if(MINGW)
-    target_compile_options(math_viz PRIVATE -fexec-charset=GBK)
+    target_compile_options(math_viz PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # 真正的账号数据只保存在本地 data/accounts.txt（含明文密码，不提交 Git）。

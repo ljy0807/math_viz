@@ -44,3 +44,16 @@ Thumbs.db
 
 # 误拷贝产生的嵌套副本目录，不提交
 /codemath_lab/
+
+# 可重复构建的可再生中间目录（保留根目录 index.html 作为离线成品）
+/.web-build/
+web-app/node_modules/
+web-app/dist/
+index.html.tmp
+/.wasm-tools/
+/.web-tools/
+/node_modules/
+/test-results/
+/playwright-report/
+__pycache__/
+*.pyc

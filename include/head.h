@@ -1,5 +1,5 @@
 #pragma once
-#include <bits/stdc++.h>
+#include <iostream>
 
 // 输出主菜单标题及所有功能选项
 void head();

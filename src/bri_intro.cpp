@@ -1,5 +1,6 @@
 // bri_intro.cpp：软件简介输出的实现
 #include "bri_intro.h"
+#include <iostream>
 
 using namespace std;
 

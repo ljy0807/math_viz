@@ -1,5 +1,6 @@
 #pragma once
-#include <bits/stdc++.h>
+#include <iostream>
+#include <limits>
 
 #include "main_menu.h"
 #include "pi.h"

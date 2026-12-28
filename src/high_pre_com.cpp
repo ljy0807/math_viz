@@ -99,6 +99,42 @@ big_int big_int_from_int(int value)
     return result;
 }
 
+big_int big_int_from_string(const std::string& text)
+{
+    if (text.empty()) {
+        return makeZero();
+    }
+    size_t start = 0;
+    bool negative = false;
+    if (text[0] == '-' || text[0] == '+') {
+        negative = (text[0] == '-');
+        start = 1;
+    }
+    if (start >= text.size()) {
+        return makeZero();
+    }
+    big_int parsed;
+    parsed.digits.clear();
+    parsed.digits.reserve(text.size() - start);
+    for (size_t i = text.size(); i-- > start;) {
+        char c = text[i];
+        if (c < '0' || c > '9') {
+            return makeZero();
+        }
+        parsed.digits.push_back(c - '0');
+    }
+    parsed.negative = negative;
+    big_int_normalize(parsed);
+    return parsed;
+}
+
+std::string big_int_to_string(const big_int& value)
+{
+    ostringstream output;
+    big_int_print(output, value);
+    return output.str();
+}
+
 void big_int_normalize(big_int& value)
 {
     while (value.digits.size() > 1 && value.digits.back() == 0) {
@@ -173,7 +209,8 @@ big_int big_int_mul(const big_int& left, const big_int& right)
     }
 
     big_int result;
-    result.digits.assign(left.digits.size() + right.digits.size(), 0);
+    // 多留一位用于最高位的进位，避免末轮传播时越过边界。
+    result.digits.assign(left.digits.size() + right.digits.size() + 1, 0);
     for (size_t i = 0; i < left.digits.size(); ++i) {
         int carry = 0;
         for (size_t j = 0; j < right.digits.size(); ++j) {
@@ -210,20 +247,56 @@ big_int big_int_div(const big_int& left, const big_int& right)
     dividend.negative = false;
     divisor.negative = false;
 
-    big_int remainder;  // 余数始终为非负数
-    big_int quotient;   // 初始为 0，每处理一位就在末尾追加一位商
-    for (size_t i = dividend.digits.size(); i-- > 0;) {
-        // 把被除数的下一位落下来：新余数 = 旧余数 * 10 + 当前位。
-        remainder.digits.insert(remainder.digits.begin(), dividend.digits[i]);
-        big_int_normalize(remainder);
-
-        int digit = 0;
-        while (compareMagnitude(remainder.digits, divisor.digits) >= 0) {
-            remainder.digits = subtractMagnitude(remainder.digits, divisor.digits);
-            big_int_normalize(remainder);
-            ++digit;
+    // 预构建 divisor * 0..9 查表，并用从高位到低位的无前插滑窗 + 二分试商，避免 O(N^2) 头部搬移。
+    vector<vector<int>> multiples(10);
+    multiples[0] = {0};
+    for (int d = 1; d <= 9; ++d) {
+        multiples[static_cast<size_t>(d)] = addMagnitude(multiples[static_cast<size_t>(d - 1)], divisor.digits);
+        while (multiples[static_cast<size_t>(d)].size() > 1 && multiples[static_cast<size_t>(d)].back() == 0) {
+            multiples[static_cast<size_t>(d)].pop_back();
         }
-        quotient.digits.push_back(digit);
+    }
+
+    vector<int> window; // 高位在前，O(1) push_back 落位
+    window.reserve(dividend.digits.size());
+    big_int quotient;
+    quotient.digits.clear();
+    quotient.digits.reserve(dividend.digits.size());
+    vector<int> remRev;
+    remRev.reserve(divisor.digits.size() + 2);
+
+    for (size_t i = dividend.digits.size(); i-- > 0;) {
+        window.push_back(dividend.digits[i]);
+        // 去掉 window 前导零
+        size_t firstNonZero = 0;
+        while (firstNonZero + 1 < window.size() && window[firstNonZero] == 0) {
+            ++firstNonZero;
+        }
+        remRev.clear();
+        for (size_t k = window.size(); k-- > firstNonZero;) {
+            remRev.push_back(window[k]);
+        }
+        int lo = 0, hi = 9, best = 0;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            if (compareMagnitude(remRev, multiples[static_cast<size_t>(mid)]) >= 0) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        if (best > 0) {
+            vector<int> diff = subtractMagnitude(remRev, multiples[static_cast<size_t>(best)]);
+            while (diff.size() > 1 && diff.back() == 0) diff.pop_back();
+            window.clear();
+            for (size_t k = diff.size(); k-- > 0;) {
+                window.push_back(diff[k]);
+            }
+        } else if (firstNonZero > 0) {
+            window.erase(window.begin(), window.begin() + static_cast<ptrdiff_t>(firstNonZero));
+        }
+        quotient.digits.push_back(best);
     }
 
     reverse(quotient.digits.begin(), quotient.digits.end());
@@ -297,116 +370,251 @@ big_int applyOp(const big_int& left, const big_int& right, char op)
 
 namespace {
 
-// 递归下降表达式解析器：先做词法和语法检查，再在检查过的位置上求值，
-// 因此不会出现操作数不足却弹栈的情况。
-struct expr_parser {
-    const string& text;
-    size_t pos;
+// 所有解析状态都用普通局部变量显式保存，运算符栈是 vector 而非调用栈。
+// 这样超长的一元符号串和超深括号只会被规模上限拒绝，不会触发栈溢出。
+bool isOpeningBracket(char op)
+{
+    return op == '(' || op == '[' || op == '{';
+}
 
-    explicit expr_parser(const string& source) : text(source), pos(0) {}
+char matchingBracket(char op)
+{
+    return op == '(' ? ')' : (op == '[' ? ']' : '}');
+}
 
-    void skipSpaces()
-    {
-        while (pos < text.size() && isspace(static_cast<unsigned char>(text[pos]))) {
-            ++pos;
+bool isBinaryOperator(char op)
+{
+    return op == '+' || op == '-' || op == '*' || op == '/';
+}
+
+int operatorPriority(char op)
+{
+    if (op == 'n' || op == 'p') {
+        return 3;
+    }
+    if (op == '*' || op == '/') {
+        return 2;
+    }
+    return 1;
+}
+
+bool isRightAssociative(char op)
+{
+    return op == 'n' || op == 'p';
+}
+
+bool isAsciiSpace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+// 从值栈弹出一个运算符所需的操作数并压回结果。返回 false 时 error 已有说明。
+bool applyTopOperator(vector<big_int>& values, vector<char>& operators, string& error,
+                      vector<big_int_trace_step>* traceSteps, int& totalSteps)
+{
+    if (operators.empty()) {
+        error = "运算符位置错误";
+        return false;
+    }
+    char op = operators.back();
+    operators.pop_back();
+    if (op == 'n' || op == 'p') {
+        if (values.empty()) {
+            error = "表达式不完整";
+            return false;
         }
+        string operandStr;
+        if (traceSteps && traceSteps->size() < MAX_BIG_TRACE_STEPS) {
+            operandStr = big_int_to_string(values.back());
+        }
+        if (op == 'n') {
+            values.back() = big_int_neg(values.back());
+        }
+        ++totalSteps;
+        if (traceSteps && traceSteps->size() < MAX_BIG_TRACE_STEPS) {
+            big_int_trace_step step;
+            step.step = totalSteps;
+            step.op = (op == 'n' ? "unary-" : "unary+");
+            step.right = std::move(operandStr);
+            step.result = big_int_to_string(values.back());
+            step.valueStackSize = static_cast<int>(values.size());
+            step.opStackSize = static_cast<int>(operators.size());
+            traceSteps->push_back(std::move(step));
+        }
+        return true;
+    }
+    if (values.size() < 2) {
+        error = "表达式不完整";
+        return false;
+    }
+    big_int right = values.back();
+    values.pop_back();
+    big_int left = values.back();
+    values.pop_back();
+    big_int computed = applyOp(left, right, op);
+    values.push_back(computed);
+    ++totalSteps;
+    if (traceSteps && traceSteps->size() < MAX_BIG_TRACE_STEPS) {
+        big_int_trace_step step;
+        step.step = totalSteps;
+        step.op = string(1, op);
+        step.left = big_int_to_string(left);
+        step.right = big_int_to_string(right);
+        step.result = big_int_to_string(computed);
+        step.valueStackSize = static_cast<int>(values.size());
+        step.opStackSize = static_cast<int>(operators.size());
+        traceSteps->push_back(std::move(step));
+    }
+    return true;
+}
+
+big_int_evaluation evaluateCore(const string& expression, bool recordTrace)
+{
+    big_int_evaluation answer;
+    if (expression.empty()) {
+        answer.error = "表达式不能为空";
+        return answer;
+    }
+    if (expression.size() > MAX_BIG_EXPRESSION_LENGTH) {
+        answer.error = "表达式过长，请控制在 4096 个字符以内";
+        return answer;
     }
 
-    char peek()
-    {
-        skipSpaces();
-        return pos < text.size() ? text[pos] : '\0';
-    }
-
-    bool atEnd()
-    {
-        return peek() == '\0';
-    }
-
-    // expression := term (('+' | '-') term)*
-    big_int parseExpression()
-    {
-        big_int value = parseTerm();
-        while (true) {
-            char op = peek();
-            if (op != '+' && op != '-') {
-                return value;
+    vector<big_int> values;
+    vector<char> operators;
+    values.reserve(64);
+    operators.reserve(64);
+    vector<big_int_trace_step>* tracePtr = recordTrace ? &answer.steps : nullptr;
+    bool expectOperand = true;
+    size_t position = 0;
+    try {
+        while (position < expression.size()) {
+            char c = expression[position];
+            if (isAsciiSpace(c)) {
+                ++position;
+                continue;
             }
-            ++pos;
-            big_int right = parseTerm();
-            value = applyOp(value, right, op);
-        }
-    }
-
-    // term := factor (('*' | '/') factor)*
-    big_int parseTerm()
-    {
-        big_int value = parseFactor();
-        while (true) {
-            char op = peek();
-            if (op != '*' && op != '/') {
-                return value;
+            if (c == '\0' || static_cast<unsigned char>(c) < 0x20) {
+                answer.error = "表达式包含不支持的控制字符";
+                return answer;
             }
-            ++pos;
-            big_int right = parseFactor();
-            value = applyOp(value, right, op);
-        }
-    }
-
-    // factor := ('+' | '-') factor | primary
-    big_int parseFactor()
-    {
-        char c = peek();
-        if (c == '+') {
-            ++pos;
-            return parseFactor();
-        }
-        if (c == '-') {
-            ++pos;
-            return big_int_neg(parseFactor());
-        }
-        return parsePrimary();
-    }
-
-    // primary := 非负整数 | '(' expression ')' 等三种括号
-    big_int parsePrimary()
-    {
-        char c = peek();
-        if (c == '(' || c == '[' || c == '{') {
-            ++pos;
-            char expected = (c == '(') ? ')' : (c == '[') ? ']' : '}';
-            big_int value = parseExpression();
-            if (peek() != expected) {
-                throw invalid_argument("括号不匹配");
+            if (c >= '0' && c <= '9') {
+                if (!expectOperand) {
+                    answer.error = "数字之间缺少运算符";
+                    return answer;
+                }
+                size_t start = position;
+                while (position < expression.size() && expression[position] >= '0' && expression[position] <= '9') {
+                    ++position;
+                }
+                values.push_back(big_int_from_string(expression.substr(start, position - start)));
+                expectOperand = false;
+                continue;
             }
-            ++pos;
-            return value;
-        }
-        if (c == ')' || c == ']' || c == '}') {
-            throw invalid_argument("括号不匹配");
-        }
-        if (!isdigit(static_cast<unsigned char>(c))) {
-            if (c == '\0') {
-                throw invalid_argument("表达式不完整");
+            if (isOpeningBracket(c)) {
+                if (!expectOperand) {
+                    answer.error = "括号前缺少运算符";
+                    return answer;
+                }
+                if (operators.size() >= MAX_BIG_OPERATOR_DEPTH) {
+                    answer.error = "表达式嵌套过深或运算符过多";
+                    return answer;
+                }
+                operators.push_back(c);
+                expectOperand = true;
+                ++position;
+                continue;
             }
-            throw invalid_argument("表达式格式错误");
+            if (c == ')' || c == ']' || c == '}') {
+                if (expectOperand) {
+                    answer.error = "括号内表达式不完整";
+                    return answer;
+                }
+                while (!operators.empty() && !isOpeningBracket(operators.back())) {
+                    if (!applyTopOperator(values, operators, answer.error, tracePtr, answer.totalSteps)) {
+                        return answer;
+                    }
+                }
+                if (operators.empty() || matchingBracket(operators.back()) != c) {
+                    answer.error = "括号不匹配";
+                    return answer;
+                }
+                operators.pop_back();
+                expectOperand = false;
+                ++position;
+                continue;
+            }
+            if (isBinaryOperator(c)) {
+                bool unary = expectOperand && (c == '+' || c == '-');
+                if (expectOperand && !unary) {
+                    answer.error = "运算符位置错误";
+                    return answer;
+                }
+                char incoming = unary ? (c == '+' ? 'p' : 'n') : c;
+                while (!operators.empty() && !isOpeningBracket(operators.back())) {
+                    char top = operators.back();
+                    int topPriority = operatorPriority(top);
+                    int incomingPriority = operatorPriority(incoming);
+                    if (topPriority < incomingPriority
+                        || (topPriority == incomingPriority && isRightAssociative(incoming))) {
+                        break;
+                    }
+                    if (!applyTopOperator(values, operators, answer.error, tracePtr, answer.totalSteps)) {
+                        return answer;
+                    }
+                }
+                if (operators.size() >= MAX_BIG_OPERATOR_DEPTH) {
+                    answer.error = "表达式嵌套过深或运算符过多";
+                    return answer;
+                }
+                operators.push_back(incoming);
+                expectOperand = true;
+                ++position;
+                continue;
+            }
+            answer.error = "表达式包含不支持的字符";
+            return answer;
         }
-
-        string digits;
-        while (pos < text.size() && isdigit(static_cast<unsigned char>(text[pos]))) {
-            digits.push_back(text[pos]);
-            ++pos;
+        if (expectOperand) {
+            answer.error = values.empty() && operators.empty() ? "表达式不能为空" : "表达式不完整";
+            return answer;
         }
-        istringstream numberStream(digits);
-        big_int value;
-        if (!big_int_read(numberStream, value)) {
-            throw invalid_argument("数字格式错误");
+        while (!operators.empty()) {
+            if (isOpeningBracket(operators.back())) {
+                answer.error = "括号不匹配";
+                return answer;
+            }
+            if (!applyTopOperator(values, operators, answer.error, tracePtr, answer.totalSteps)) {
+                return answer;
+            }
         }
-        return value;
+        if (values.size() != 1) {
+            answer.error = "表达式格式错误";
+            return answer;
+        }
+        answer.status = 0;
+        answer.value = values.back();
+        return answer;
+    } catch (const bad_alloc&) {
+        answer.error = "表达式规模过大，内存不足";
+        return answer;
+    } catch (const exception& error) {
+        answer.error = error.what();
+        return answer;
     }
-};
+}
 
 }  // namespace
+
+big_int_evaluation big_int_evaluate(const string& expression)
+{
+    return evaluateCore(expression, false);
+}
+
+big_int_evaluation big_int_evaluate_traced(const string& expression)
+{
+    return evaluateCore(expression, true);
+}
 
 void evaluateExpression()
 {
@@ -419,18 +627,13 @@ void evaluateExpression()
         if (!getline(cin, expression)) {
             return;  // 输入已结束，返回主菜单，避免在文件末尾死循环
         }
-        try {
-            expr_parser parser(expression);
-            big_int result = parser.parseExpression();
-            if (!parser.atEnd()) {
-                throw invalid_argument("表达式格式错误");
-            }
+        big_int_evaluation result = big_int_evaluate(expression);
+        if (result.status == 0) {
             cout << "计算结果： ";
-            big_int_print(cout, result);
+            big_int_print(cout, result.value);
             cout << endl;
             return;
-        } catch (const exception& e) {
-            cerr << "错误: " << e.what() << endl;
         }
+        cerr << "错误: " << result.error << endl;
     }
 }

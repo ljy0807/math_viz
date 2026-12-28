@@ -1,0 +1,26 @@
+/* ==========================================================================
+   Motion choreography · all nonessential motion stops under reduced-motion
+   ========================================================================== */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spinReverse { to { transform: rotate(-360deg); } }
+@keyframes spinSlow { to { transform: rotate(360deg); } }
+@keyframes bootScan { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
+@keyframes auroraDrift { 0% { transform: translate3d(-3%, -2%, 0) scale(.96); } 100% { transform: translate3d(4%, 4%, 0) scale(1.08); } }
+@keyframes floatSlow { 0%, 100% { transform: translate(-50%, -50%) translateY(0); } 50% { transform: translate(-50%, -50%) translateY(-11px); } }
+@keyframes floatGlyph { 0%, 100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-12px) rotate(5deg); } }
+@keyframes heroReveal { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cardArrive { from { opacity: 0; transform: translateY(22px) translateX(16px) scale(.98); } to { opacity: 1; transform: translateY(0) translateX(0) scale(1); } }
+@keyframes cardRise { from { opacity: 0; transform: translateY(19px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes viewArrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes dialogArrive { from { opacity: 0; transform: translateY(10px) scale(.975); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes statusBlink { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+@keyframes stagePulse { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+
+/* The JS canvas animation also reads prefers-reduced-motion; this rule covers
+   dialogs, drawer-like panels and any future purely CSS choreography. */
+@media (prefers-reduced-motion: reduce) {
+  .view.is-entering { animation: none; }
+  .sector-card:hover, .sector-card:focus-within, .btn:hover, .lab-chip:hover { transform: none; }
+  .status-pulse, .native-online i { animation: none; }
+}

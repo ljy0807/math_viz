@@ -1,11 +1,22 @@
 #pragma once
-#include <bits/stdc++.h>
+#include <string>
+#include <vector>
 
-// 输出计算 π 的子菜单
+struct pi_frame {
+    int n = 0;
+    double value = 0.0;
+    double absError = 0.0;
+};
+
+// 两种算法均属于原项目的 π 计算模块；非法参数返回 NaN。
+double exact_pi_value();
+double leibniz_pi_value(int terms);
+double inscribed_pi_value(int sides);
+std::vector<pi_frame> pi_inscribed_batch(int maxSides);
+std::vector<pi_frame> pi_leibniz_batch(int maxTerms);
+// 在给定闭区间内严格读取整数；EOF 返回 false。
+bool read_bounded_integer(int minValue, int maxValue, const std::string& prompt, int& value);
 void pi_head();
-// 读入并校验一个区间内的整数
 int getValidInput(int min, int max, const std::string& prompt);
-// 用莱布尼茨公式计算 π 的近似值
 void calculatePiLeibniz();
-// 用割圆术计算 π 的近似值
 void calculatePiCircumference();

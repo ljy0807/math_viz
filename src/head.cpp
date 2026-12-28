@@ -4,7 +4,7 @@
 using namespace std;
 void head()
 {
-    cout << "//---***********//math_Viz//---***********//" << endl;
+    cout << "//---***********//math_viz · 数学谐振实验室//---***********//" << endl;
     cout << "1. 简介" << endl;
     cout << "2. 计算e" << endl;
     cout << "3. 计算π" << endl;

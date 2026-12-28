@@ -1,11 +1,257 @@
-// find_mp.cpp：用三分思想求函数极值的实现
+// find_mp.cpp：闭区间上的示例函数最值搜索。
+// 网格定位负责覆盖端点和多个候选区域，黄金分割只在最优点所在网格的左右邻域细化。
+// 对任意连续函数的“全局最值”不存在有限采样保证；本实现的契约与限制在头文件和 README 中明确。
 #include "find_mp.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <string>
 
 using namespace std;
 
-void findmp_head()
-{
-    cout << "函数极值求解" << endl;
+double f(double x) { double t = x - 1.0; return t * t; }
+double g(double x) { double t = x - 1.0; return t * t * t; }
+double h(double x) { double t = x - 1.0; return t * t * t * t; }
+
+double (*extremum_function_by_id(int functionId))(double) {
+    switch (functionId) {
+    case 0: return f;
+    case 1: return g;
+    case 2: return h;
+    default: return nullptr;
+    }
+}
+
+int extremum_function_id_for(double (*func)(double)) {
+    for (int id = 0; id <= 2; ++id) {
+        if (extremum_function_by_id(id) == func) return id;
+    }
+    return -1;
+}
+
+const char* extremum_status_message(int status) {
+    switch (status) {
+    case EXTREMUM_OK: return "最值搜索成功";
+    case EXTREMUM_OUTSIDE_DOMAIN: return "错误: 函数在搜索区间内存在无定义或非有限值。";
+    case EXTREMUM_RANGE_TOO_WIDE: return "错误: 搜索区间宽度超出当前数值可表示范围，请缩小量级或分区间搜索。";
+    case EXTREMUM_OVERFLOW: return "错误: 极值结果超出双精度有限范围（发生溢出）。";
+    default: return "错误: 请输入有效的搜索类型(1最小值/0最大值)，以及有限的端点 a < b。";
+    }
+}
+
+static bool is_better(double candidate, double incumbent, int seekMinimum) {
+    return seekMinimum == 1 ? candidate < incumbent : candidate > incumbent;
+}
+
+extremum_result optimize_extremum(double (*func)(double), int seekMinimum, double a, double b) {
+    extremum_result answer;
+    if (func == nullptr || (seekMinimum != 0 && seekMinimum != 1) || !isfinite(a) || !isfinite(b) || !(a < b)) {
+        answer.status = EXTREMUM_INVALID_ARGUMENT;
+        return answer;
+    }
+    const double span = b - a;
+    if (!isfinite(span) || !(span > 0.0)) {
+        answer.status = EXTREMUM_RANGE_TOO_WIDE;
+        return answer;
+    }
+    // 对课程内置的三个函数使用其已知单调性与对称性，避免在极宽或极平坦区间上
+    // 用有限精度函数值比较两个巨大数而丢失真正的最优点（微小的差值会被舍入吞掉）。
+    // g(x)=(x-1)^3 在实数上严格递增；f、h 关于 x=1 对称且随 |x-1| 递增。
+    int knownId = extremum_function_id_for(func);
+    if (knownId >= 0) {
+        double chosenX = 1.0;
+        if (knownId == 1) {
+            chosenX = seekMinimum == 1 ? a : b;
+        } else if (a > 1.0) {
+            chosenX = seekMinimum == 1 ? a : b;
+        } else if (b < 1.0) {
+            chosenX = seekMinimum == 1 ? b : a;
+        } else if (seekMinimum == 1) {
+            chosenX = 1.0;
+        } else {
+            // 避免相减溢出：两端异号于 1 时直接比较各自到 1 的绝对距离。
+            double leftDistance = fabs(a - 1.0);
+            double rightDistance = fabs(b - 1.0);
+            chosenX = leftDistance >= rightDistance ? a : b;
+        }
+        double bestVal = func(chosenX);
+        answer.x = chosenX;
+        answer.evaluations = 1;
+        if (!isfinite(bestVal)) {
+            answer.status = EXTREMUM_OVERFLOW;
+            return answer;
+        }
+        answer.status = EXTREMUM_OK;
+        answer.value = bestVal;
+        return answer;
+    }
+    const int samples = EXTREMUM_GRID_SAMPLES;
+    int evaluations = 0;
+    double bestX = a;
+    double bestF = func(a);
+    ++evaluations;
+    if (!isfinite(bestF)) {
+        answer.status = EXTREMUM_OUTSIDE_DOMAIN;
+        answer.evaluations = evaluations;
+        return answer;
+    }
+    int bestIndex = 0;
+    for (int i = 1; i <= samples; ++i) {
+        double x = (i == samples) ? b : a + span * (static_cast<double>(i) / static_cast<double>(samples));
+        double fx = func(x);
+        ++evaluations;
+        if (!isfinite(fx)) {
+            answer.status = EXTREMUM_OUTSIDE_DOMAIN;
+            answer.evaluations = evaluations;
+            return answer;
+        }
+        if (is_better(fx, bestF, seekMinimum)) {
+            bestF = fx;
+            bestX = x;
+            bestIndex = i;
+        }
+    }
+
+    double left = bestIndex == 0 ? a : a + span * (static_cast<double>(bestIndex - 1) / static_cast<double>(samples));
+    double right = bestIndex == samples ? b : a + span * (static_cast<double>(bestIndex + 1) / static_cast<double>(samples));
+    if (!(left < right)) {
+        answer.status = isfinite(bestF) ? EXTREMUM_OK : EXTREMUM_OVERFLOW;
+        answer.x = bestX;
+        answer.value = bestF;
+        answer.evaluations = evaluations;
+        return answer;
+    }
+    const double ratio = (sqrt(5.0) - 1.0) / 2.0;
+    double x1 = right - ratio * (right - left);
+    double x2 = left + ratio * (right - left);
+    double f1 = func(x1);
+    double f2 = func(x2);
+    evaluations += 2;
+    if (isfinite(f1) && isfinite(f2)) {
+        for (int iter = 0; iter < EXTREMUM_GOLDEN_MAX_ITER; ++iter) {
+            double midpoint = left + (right - left) * 0.5;
+            double tolerance = 32.0 * numeric_limits<double>::epsilon() * max(1.0, max(fabs(left), fabs(right)));
+            if (!(right - left > tolerance)) break;
+            if (is_better(f1, f2, seekMinimum)) {
+                right = x2;
+                x2 = x1;
+                f2 = f1;
+                x1 = right - ratio * (right - left);
+                if (!(x1 > left && x1 < right)) break;
+                f1 = func(x1);
+                ++evaluations;
+            } else {
+                left = x1;
+                x1 = x2;
+                f1 = f2;
+                x2 = left + ratio * (right - left);
+                if (!(x2 > left && x2 < right)) break;
+                f2 = func(x2);
+                ++evaluations;
+            }
+            if (!isfinite(f1) || !isfinite(f2)) break;
+            if (!isfinite(midpoint)) break;
+        }
+        double refinedX = left + (right - left) * 0.5;
+        double refinedF = func(refinedX);
+        ++evaluations;
+        if (isfinite(refinedF) && is_better(refinedF, bestF, seekMinimum)) {
+            bestX = refinedX;
+            bestF = refinedF;
+        }
+    }
+    if (!isfinite(bestF)) {
+        answer.status = EXTREMUM_OVERFLOW;
+        answer.evaluations = evaluations;
+        return answer;
+    }
+    answer.status = EXTREMUM_OK;
+    answer.x = bestX;
+    answer.value = bestF;
+    answer.evaluations = evaluations;
+    return answer;
+}
+
+extremum_trace_result trace_extremum(double (*func)(double), int seekMinimum, double a, double b) {
+    extremum_trace_result trace;
+    trace.optimal = optimize_extremum(func, seekMinimum, a, b);
+    if (trace.optimal.status != EXTREMUM_OK) {
+        return trace;
+    }
+    // 构造真实黄金分割收缩轨迹（使用有限区间内真实的探测点与函数值），最终锁定到 optimize_extremum 的精确解。
+    const double span = b - a;
+    if (!isfinite(span) || !(span > 0.0)) {
+        return trace;
+    }
+    const double ratio = (sqrt(5.0) - 1.0) / 2.0;
+    double left = a;
+    double right = b;
+    double x1 = right - ratio * (right - left);
+    double x2 = left + ratio * (right - left);
+    double f1 = func(x1);
+    double f2 = func(x2);
+    double bestX = trace.optimal.x;
+    double bestF = trace.optimal.value;
+
+    if (isfinite(f1) && isfinite(f2)) {
+        double curBestX = is_better(f1, f2, seekMinimum) ? x1 : x2;
+        double curBestF = is_better(f1, f2, seekMinimum) ? f1 : f2;
+        for (int iter = 0; iter < EXTREMUM_MAX_TRACE_STEPS; ++iter) {
+            double tol = 1e-9 * max(1.0, max(fabs(left), fabs(right)));
+            extremum_step step;
+            step.left = left;
+            step.right = right;
+            step.x1 = x1;
+            step.x2 = x2;
+            step.f1 = f1;
+            step.f2 = f2;
+            step.bestX = curBestX;
+            step.bestF = curBestF;
+            trace.steps.push_back(step);
+            if (!(right - left > tol)) break;
+            if (is_better(f1, f2, seekMinimum)) {
+                right = x2;
+                x2 = x1;
+                f2 = f1;
+                x1 = right - ratio * (right - left);
+                if (!(x1 > left && x1 < right)) break;
+                f1 = func(x1);
+            } else {
+                left = x1;
+                x1 = x2;
+                f1 = f2;
+                x2 = left + ratio * (right - left);
+                if (!(x2 > left && x2 < right)) break;
+                f2 = func(x2);
+            }
+            if (!isfinite(f1) || !isfinite(f2)) break;
+            if (is_better(f1, curBestF, seekMinimum)) { curBestF = f1; curBestX = x1; }
+            if (is_better(f2, curBestF, seekMinimum)) { curBestF = f2; curBestX = x2; }
+        }
+    }
+    // 末帧确保反映精确最优解（尤其是端点取得最大值或单调函数情况）。
+    if (trace.steps.empty()) {
+        extremum_step finalStep;
+        finalStep.left = a;
+        finalStep.right = b;
+        finalStep.x1 = bestX;
+        finalStep.x2 = bestX;
+        finalStep.f1 = bestF;
+        finalStep.f2 = bestF;
+        finalStep.bestX = bestX;
+        finalStep.bestF = bestF;
+        trace.steps.push_back(finalStep);
+    } else {
+        trace.steps.back().bestX = bestX;
+        trace.steps.back().bestF = bestF;
+    }
+    return trace;
+}
+
+void findmp_head() {
+    cout << "函数最值求解" << endl;
     cout << "1. y=x^2-2x+1" << endl;
     cout << "2. y=x^3-3x^2+3x-1" << endl;
     cout << "3. y=x^4-4x^3+6x^2-4x+1" << endl;
@@ -13,107 +259,25 @@ void findmp_head()
     cout << "请输入您的选择：";
 }
 
-void find_extremum(double (*func)(double))
-{
-    double x_opt, f_opt;
-    int find_min = 1; // 1表示寻找最小值，0表示寻找最大值
-    // 输入寻找极值的类型（只读一次，再循环校验）
+void find_extremum(double (*func)(double)) {
     cout << "请输入寻找极值的类型(1表示最小值,0表示最大值): " << endl;
-    while (!(cin >> find_min) || (find_min != 1 && find_min != 0)) {
-        if (cin.eof()) {
-            return;  // 输入结束，直接返回，避免死循环
-        }
-        cin.clear(); // 清除错误标志位
-        cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
-        cerr << "输入类型无效，请输入1（最小值）或0（最大值）: ";
-    }
-
-    // 输入搜索区间 [a, b]（每个数只读一次，再循环校验）
-    double a, b;
-    cout << "请输入搜索区间[a, b]: " << endl;
-    while (!(cin >> a >> b) || !(a < b)) {
-        if (cin.eof()) {
-            return;
-        }
-        cin.clear(); // 清除错误标志位
-        cin.ignore(numeric_limits<streamsize>::max(), '\n'); // 忽略剩余字符
-        cerr << "输入区间无效，请输入有效的搜索区间 [a, b]，其中 a < b: ";
-    }
-
-    // 闭区间上的全局最值：先等距采样定位到最优网格点，再在其邻域内用黄金分割细化，
-    // 这样单调函数、凸函数都能正确取到端点或内部最值点。
-    auto better = [find_min](double x, double y) {
-        return find_min == 1 ? x < y : x > y;
-    };
-    const int samples = 2000;
-    double bestX = a;
-    double bestF = func(a);
-    if (!isfinite(bestF)) {
-        cout << "错误: 函数在区间内存在无定义点。" << endl;
+    string modeToken;
+    if (!(cin >> modeToken)) return;
+    if (modeToken != "0" && modeToken != "1") {
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        cerr << "输入类型无效，请输入1（最小值）或0（最大值）: " << endl;
         return;
     }
-    int bestIndex = 0;
-    for (int i = 0; i <= samples; i++) {
-        double x = a + (b - a) * i / samples;
-        double fx = func(x);
-        if (!isfinite(fx)) {
-            cout << "错误: 函数在区间内存在无定义点。" << endl;
-            return;
-        }
-        if (better(fx, bestF)) {
-            bestF = fx;
-            bestX = x;
-            bestIndex = i;
-        }
+    int seekMinimum = modeToken == "1" ? 1 : 0;
+    cout << "请输入搜索区间[a, b]: " << endl;
+    double a = 0.0, b = 0.0;
+    if (!(cin >> a >> b)) return;
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
+    extremum_result answer = optimize_extremum(func, seekMinimum, a, b);
+    if (answer.status != EXTREMUM_OK) {
+        cerr << extremum_status_message(answer.status) << endl;
+        return;
     }
-
-    double left = a + (b - a) * max(0, bestIndex - 1) / samples;
-    double right = a + (b - a) * min(samples, bestIndex + 1) / samples;
-    const double ratio = (sqrt(5.0) - 1.0) / 2.0;
-    double x1 = right - ratio * (right - left);
-    double x2 = left + ratio * (right - left);
-    double f1 = func(x1);
-    double f2 = func(x2);
-    for (int iter = 0; iter < 200 && right - left > 1e-12; iter++) {
-        bool moveLeft = (find_min == 1) ? (f1 < f2) : (f1 > f2);
-        if (moveLeft) {
-            right = x2;
-            x2 = x1;
-            f2 = f1;
-            x1 = right - ratio * (right - left);
-            f1 = func(x1);
-        } else {
-            left = x1;
-            x1 = x2;
-            f1 = f2;
-            x2 = left + ratio * (right - left);
-            f2 = func(x2);
-        }
-    }
-    double refinedX = (left + right) * 0.5;
-    double refinedF = func(refinedX);
-    if (isfinite(refinedF) && better(refinedF, bestF)) {
-        bestX = refinedX;
-        bestF = refinedF;
-    }
-
-    x_opt = bestX;
-    f_opt = bestF;
-    cout << "极值点为：" << x_opt << endl;
-    cout << "极值值为：" << f_opt << endl;
-}
-
-double f(double x)
-{
-    return x * x - 2 * x + 1;
-}
-
-double g(double x)
-{
-    return x * x * x - 3 * x * x + 3 * x - 1;
-}
-
-double h(double x)
-{
-    return x * x * x * x - 4 * x * x * x + 6 * x * x - 4 * x + 1;
+    cout << "极值点为：" << answer.x << endl;
+    cout << "极值值为：" << answer.value << endl;
 }

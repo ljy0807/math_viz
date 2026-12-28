@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050914">
+  <meta name="description" content="数学谐振实验室 math_viz：完全由项目最终 C++ 内核驱动的深空数学可视化天文台。">
+  <meta name="math-viz-source" content="__SOURCE_HASH__">
+  <link rel="icon" href="data:,">
+  <title>数学谐振实验室 · math_viz</title>
+  <style>
+/*__FONTS__*/
+/*__STYLES__*/
+  </style>
+</head>
+<body data-phase="boot">
+  <a class="skip-link" href="#mainView">跳到当前主内容</a>
+  <div class="ambient" aria-hidden="true"><span class="aurora aurora-a"></span><span class="aurora aurora-b"></span><span class="aurora aurora-c"></span></div>
+  <canvas id="cosmos" aria-hidden="true"></canvas>
+
+  <!-- 启动校准幕：真实初始化 C++/WASM，完成后整幕退场。 -->
+  <div id="bootCurtain" class="boot-curtain" role="status" aria-live="polite">
+    <div class="boot-mark" aria-hidden="true"><span class="boot-ring ring-one"></span><span class="boot-ring ring-two"></span><span class="boot-core">∫</span></div>
+    <p class="eyebrow">MATH.VZ OBSERVATORY · BOOT SEQUENCE</p>
+    <h1>正在校准星轨</h1>
+    <p id="bootStatus" class="boot-status">唤醒最终 C++ 内核 · 建立结构化 ABI 通道…</p>
+    <div class="boot-progress" aria-hidden="true"><span></span></div>
+    <div id="bootFailure" class="boot-failure" hidden>
+      <p id="bootErrorText"></p>
+      <button type="button" class="btn btn-primary" onclick="location.reload()">重新校准</button>
+    </div>
+  </div>
+
+  <!-- 第一幕 · 深空登录 -->
+  <section id="authView" class="view auth-view" aria-labelledby="authHeroTitle" hidden>
+    <header class="auth-top">
+      <div class="brand brand-small">
+        <span class="brand-sigil" aria-hidden="true"><i></i></span>
+        <span class="brand-words"><b>math_viz</b><small>数学谐振实验室</small></span>
+      </div>
+      <div class="auth-top-meta"><span class="status-pulse" aria-hidden="true"></span><span>本地天文台</span><i></i><span>结构化内核 ABI v2</span></div>
+    </header>
+
+    <main id="mainView" class="auth-main" tabindex="-1">
+      <div class="auth-copy">
+        <p class="eyebrow hero-eyebrow"><span class="eyebrow-line"></span>DEEP SPACE MATHEMATICS OBSERVATORY</p>
+        <h1 id="authHeroTitle" class="hero-title">让每一个数字，<br><span class="hero-light">在光里</span>显形。</h1>
+        <p class="hero-lede">不是把答案堆在屏幕上，而是把计算本身变成可以凝视的风景。<br>从一条级数、一片积分，到一颗精确到任意位的整数，全部由项目最终 <strong>C++</strong> 现场演算。</p>
+        <dl class="hero-proof" aria-label="实验室概览">
+          <div><dt>11</dt><dd>座计算观测舱</dd></div>
+          <div><dt>02</dt><dd>条原生 ABI 通道</dd></div>
+          <div><dt>100<small>%</small></dt><dd>数值来自最终 C++</dd></div>
+        </dl>
+        <div class="hero-signature"><span></span><p>用目光丈量公式<br>以计算触碰宇宙</p></div>
+      </div>
+
+      <div class="auth-halo" aria-hidden="true">
+        <div class="orbit orbit-outer"><i></i></div>
+        <div class="orbit orbit-middle"><i></i></div>
+        <div class="orbit orbit-inner"><i></i></div>
+        <span class="halo-glyph">π</span>
+        <span class="float-glyph glyph-a">∂</span>
+        <span class="float-glyph glyph-b">∑</span>
+        <span class="float-glyph glyph-c">∞</span>
+      </div>
+
+      <div class="auth-column">
+        <section class="auth-card" aria-labelledby="authCardTitle">
+          <div class="card-shine" aria-hidden="true"></div>
+          <div class="auth-card-head">
+            <div>
+              <p class="eyebrow">IDENTITY GATEWAY</p>
+              <h2 id="authCardTitle">观测员认证</h2>
+            </div>
+            <span class="orbit-chip" aria-hidden="true">✦</span>
+          </div>
+
+          <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+            <button id="loginTab" type="button" role="tab" aria-selected="true" aria-controls="authPanel" tabindex="0" class="auth-tab is-active">登录 <small>ENTRY</small></button>
+            <button id="registerTab" type="button" role="tab" aria-selected="false" aria-controls="authPanel" tabindex="-1" class="auth-tab">注册 <small>ENROLL</small></button>
+            <span class="tab-indicator" aria-hidden="true"></span>
+          </div>
+
+          <div id="authPanel" role="tabpanel" aria-labelledby="loginTab">
+            <form id="authForm" class="auth-form" novalidate>
+              <div id="loginFields">
+                <label class="field" for="loginUser">
+                  <span class="field-label">观测员代号 <small>USERNAME</small></span>
+                  <span class="input-shell"><span class="input-icon" aria-hidden="true">⌁</span><input id="loginUser" name="username" type="text" autocomplete="username" spellcheck="false" maxlength="128" placeholder="例如 student01"></span>
+                </label>
+                <label class="field" for="loginPass">
+                  <span class="field-label">通行密钥 <small>PASSKEY</small></span>
+                  <span class="input-shell"><span class="input-icon" aria-hidden="true">◇</span><input id="loginPass" name="password" type="password" autocomplete="current-password" inputmode="numeric" maxlength="32" placeholder="请输入通行密钥"><button type="button" id="togglePassword" class="reveal-btn" aria-label="显示密码" aria-pressed="false">显示</button></span>
+                </label>
+              </div>
+
+              <div id="registerFields" hidden>
+                <label class="field" for="regClass">
+                  <span class="field-label">星区口令 <small>CLASS KEY</small></span>
+                  <span class="input-shell"><span class="input-icon" aria-hidden="true">✧</span><input id="regClass" name="classKey" type="password" autocomplete="off" maxlength="128" placeholder="请输入班级口令"></span>
+                </label>
+                <label class="field" for="regName">
+                  <span class="field-label">新观测员代号 <small>USERNAME</small></span>
+                  <span class="input-shell"><span class="input-icon" aria-hidden="true">⌁</span><input id="regName" name="newUsername" type="text" autocomplete="username" spellcheck="false" maxlength="128" placeholder="最多 32 个字符，不含空白"></span>
+                </label>
+                <label class="field" for="regPass">
+                  <span class="field-label">设置通行密钥 <small>12 DIGIT PASSKEY</small></span>
+                  <span class="input-shell"><span class="input-icon" aria-hidden="true">◇</span><input id="regPass" name="newPassword" type="password" autocomplete="new-password" inputmode="numeric" maxlength="32" placeholder="恰好 12 位数字"><button type="button" id="toggleRegPassword" class="reveal-btn" aria-label="显示密码" aria-pressed="false">显示</button></span>
+                </label>
+              </div>
+
+              <div id="authMessage" class="form-message" role="status" aria-live="polite" hidden></div>
+              <button id="authSubmit" type="submit" class="btn btn-gold auth-submit">
+                <span id="authSubmitText">进入天文台</span><span class="btn-arrow" aria-hidden="true">⟶</span>
+              </button>
+            </form>
+
+            <div id="demoTicket" class="demo-ticket">
+              <div><p class="eyebrow">GUEST ORBIT · 示例假数据</p><span>student01 <i>/</i> 202620262026 <i>/</i> MATH2026</span></div>
+              <button id="fillDemo" type="button" class="btn-quiet">填入示例</button>
+            </div>
+          </div>
+
+          <footer class="auth-account-dock">
+            <div class="dock-copy">
+              <span class="dock-dot" id="accountDot" aria-hidden="true"></span>
+              <div><small>账号星图</small><strong id="accountSourceLabel">内置演示 · 仅本次会话</strong></div>
+            </div>
+            <div class="dock-actions">
+              <button id="importAccounts" class="dock-btn" type="button" title="接入本地 accounts.txt；会自动识别 UTF-8 / GBK 与 CRLF/LF">接入文件</button>
+              <button id="exportAccounts" class="dock-btn" type="button" title="下载当前会话的 UTF-8 / LF 账号备份">导出备份</button>
+              <button id="resetAccounts" class="dock-btn dock-danger" type="button" title="丢弃本次会话修改并恢复内置假数据">恢复演示</button>
+            </div>
+          </footer>
+          <input id="accountFileInput" type="file" accept=".txt,text/plain" hidden aria-hidden="true">
+        </section>
+        <p class="auth-footnote"><span aria-hidden="true">◈</span> 演示账号均可公开查看；真实账号只保存在本机，请勿提交到版本库。</p>
+      </div>
+    </main>
+    <footer class="auth-bottom"><span>MATH.VZ · OBSERVATORY 01</span><span class="bottom-line" aria-hidden="true"></span><span>原生计算 / 离线自包含 / 零外部请求</span></footer>
+  </section>
+
+  <!-- 第二幕 · 研究星图 -->
+  <section id="menuView" class="view menu-view" aria-labelledby="menuTitle" hidden>
+    <header class="menu-top">
+      <div class="brand brand-small">
+        <span class="brand-sigil" aria-hidden="true"><i></i></span>
+        <span class="brand-words"><b>math_viz</b><small>数学谐振实验室</small></span>
+      </div>
+      <div class="menu-user">
+        <span class="user-orb" aria-hidden="true"><i></i></span>
+        <div><small>已认证观测员</small><strong id="menuUser">student01</strong></div>
+        <button id="logoutFromMenu" class="btn-quiet" type="button">退出观测 <span aria-hidden="true">↗</span></button>
+      </div>
+    </header>
+    <main class="menu-main">
+      <section class="menu-hero">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-line"></span>ORBITAL INDEX · 观测员 <span id="menuUserInline">student01</span></p>
+          <h1 id="menuTitle">今晚，想把哪一条公式<br><span class="hero-light">点亮成星座？</span></h1>
+        </div>
+        <div class="menu-intro">
+          <p>四片星域，十一座观测舱。每一束曲线、每一帧轨迹、每一个输出数字，都来自项目 <strong>src/ 最终 C++</strong>。选择一片星域，让计算开始发光。</p>
+          <div class="menu-tech"><span><i></i>原生核心在线</span><span id="menuSourceBadge">SOURCE · —</span></div>
+        </div>
+      </section>
+      <div id="sectorGrid" class="sector-grid" aria-label="四片研究星域"></div>
+      <footer class="menu-footer"><span>OBSERVATORY MAP · 选择实验即可进入实时观测</span><span aria-hidden="true">──────────────────────</span><span>4 SECTORS / 11 MODULES</span></footer>
+    </main>
+  </section>
+
+  <!-- 第三幕 · 数学谐振观测舱 -->
+  <section id="labView" class="view lab-view" aria-label="数学谐振观测舱" hidden>
+    <aside class="lab-rail" aria-label="实验导航">
+      <div class="rail-brand">
+        <div class="brand brand-small">
+          <span class="brand-sigil" aria-hidden="true"><i></i></span>
+          <span class="brand-words"><b>math_viz</b><small>数学谐振实验室</small></span>
+        </div>
+      </div>
+      <button id="backToMenu" type="button" class="back-btn"><span aria-hidden="true">←</span> 返回研究星图 <kbd>ESC</kbd></button>
+      <nav id="railNav" class="rail-nav" aria-label="全部实验"></nav>
+      <div class="rail-foot">
+        <div class="rail-user"><span class="user-orb small" aria-hidden="true"><i></i></span><div><small>当前观测员</small><strong id="railUser">student01</strong></div></div>
+        <button id="logoutFromLab" type="button" class="btn-quiet" aria-label="退出观测并返回登录">退出</button>
+      </div>
+    </aside>
+
+    <div class="lab-workspace">
+      <header class="lab-header">
+        <div class="lab-breadcrumb"><span id="labSectorEn">SPECTRUM</span><i>/</i><strong id="labTitleCrumb">π 的两种近似</strong></div>
+        <div class="lab-header-actions">
+          <span class="native-online"><i aria-hidden="true"></i>NATIVE WASM <b>ABI v2</b></span>
+          <button id="openInspector" type="button" class="header-btn" aria-haspopup="dialog">原生证据 <span aria-hidden="true">↗</span></button>
+          <button id="mobileRailToggle" type="button" class="header-btn mobile-only" aria-expanded="false" aria-controls="railNav">实验目录</button>
+        </div>
+      </header>
+
+      <main class="lab-grid">
+        <section class="observatory-panel" aria-labelledby="stageTitle">
+          <div class="stage-head">
+            <div class="stage-glyph" id="stageGlyph" aria-hidden="true">π</div>
+            <div class="stage-titles">
+              <p class="eyebrow" id="stageKicker">SPECTRUM · SERIES</p>
+              <h1 id="stageTitle">π 的两种近似</h1>
+              <p id="stageEn" class="stage-en">PI, MEASURED IN STARLIGHT.</p>
+            </div>
+            <div class="stage-mode" id="stageMode"></div>
+          </div>
+          <canvas id="stageCanvas" tabindex="0" role="img" aria-label="数学可视化画布"></canvas>
+          <div class="stage-ornament" aria-hidden="true"></div>
+          <div class="stage-readout">
+            <div class="readout-copy">
+              <p id="primaryLabel" class="eyebrow">当前观测值</p>
+              <div id="primaryValue" class="primary-value" aria-live="polite" aria-atomic="true">—</div>
+              <p id="primarySub" class="primary-sub">等待原生核心</p>
+            </div>
+            <div class="transport" role="group" aria-label="动画播放控制">
+              <button id="prevFrame" type="button" class="transport-btn" aria-label="上一帧" title="上一帧（←）">◂</button>
+              <button id="togglePlay" type="button" class="transport-btn play" aria-label="暂停动画" aria-pressed="true" title="播放或暂停（空格）">Ⅱ</button>
+              <button id="nextFrame" type="button" class="transport-btn" aria-label="下一帧" title="下一帧（→）">▸</button>
+              <button id="speedToggle" type="button" class="transport-btn speed" aria-label="动画倍速" title="切换动画倍速">1×</button>
+            </div>
+          </div>
+          <div class="timeline-wrap">
+            <span id="frameCounter">01 / 01</span>
+            <input id="timeline" type="range" min="0" max="1" step="1" value="0" aria-label="观测动画帧位置">
+            <span id="timelineCaption">LIVE FRAME</span>
+          </div>
+        </section>
+
+        <aside class="control-console" aria-label="参数与观测读数">
+          <div class="console-heading">
+            <div><p class="eyebrow">EXPERIMENT DECK</p><h2>观测参数</h2></div>
+            <span class="console-index" id="consoleIndex">01</span>
+          </div>
+          <form id="labForm" class="lab-form" novalidate autocomplete="off">
+            <div id="controls" class="controls"></div>
+            <p id="controlError" class="form-message" role="alert" hidden></p>
+            <button id="runButton" type="submit" class="btn btn-gold run-button"><span>启动原生演算</span><span aria-hidden="true">⟶</span></button>
+          </form>
+          <section class="metrics-section" aria-labelledby="metricsTitle">
+            <div class="section-heading"><h3 id="metricsTitle">观测读数</h3><span>FROM C++</span></div>
+            <div id="metrics" class="metrics" aria-live="polite"></div>
+          </section>
+          <div class="console-source">
+            <span class="source-icon" aria-hidden="true">⌘</span>
+            <div><small>计算源 / SOURCE OF TRUTH</small><code id="envSourcePath">src/pi.cpp</code></div>
+          </div>
+          <details class="data-details">
+            <summary>查看真实数值数据表</summary>
+            <div class="table-scroll"><table id="dataTable"><caption class="sr-only">由最终 C++ 返回的当前实验帧数据</caption><thead></thead><tbody></tbody></table></div>
+          </details>
+        </aside>
+      </main>
+    </div>
+  </section>
+
+  <!-- 原生证据面板：原生 dialog 提供焦点陷阱与 Escape 关闭 -->
+  <dialog id="inspectorDialog" class="glass-dialog inspector-dialog" aria-labelledby="inspectorTitle">
+    <div class="dialog-head">
+      <div><p class="eyebrow">NATIVE EVIDENCE</p><h2 id="inspectorTitle">原生证据与构建指纹</h2></div>
+      <form method="dialog"><button class="dialog-close" aria-label="关闭原生证据">×</button></form>
+    </div>
+    <div class="fingerprint-grid">
+      <div><small>PRODUCT</small><strong id="factProduct">math_viz</strong></div>
+      <div><small>ABI</small><strong id="factApi">v2</strong></div>
+      <div><small>TOOLCHAIN</small><strong id="factToolchain">—</strong></div>
+      <div><small>SOURCE SHA-256</small><code id="factSourceHash">—</code></div>
+    </div>
+    <p class="evidence-intro">下方展示最近一次界面调用 <code>mv_dispatch</code> 的原始结构化回包。核心不捕获中文 stdout；数学、求导定义域、缩放主元、精确矩阵累加和二进制求根轨迹均由最终 <code>src/</code> C++ 返回。</p>
+    <div class="evidence-code"><span>REQUEST</span><pre id="evidenceRequest">—</pre></div>
+    <div class="evidence-code"><span>RESPONSE · JSON</span><pre id="evidenceResponse">—</pre></div>
+    <div class="evidence-foot"><span id="evidenceFile">src/pi.cpp</span><button type="button" id="copyEvidence" class="btn-quiet">复制回包</button></div>
+  </dialog>
+
+  <dialog id="confirmDialog" class="glass-dialog confirm-dialog" aria-labelledby="confirmTitle">
+    <div class="dialog-head"><div><p class="eyebrow">LOCAL ACCOUNT CARE</p><h2 id="confirmTitle">放弃尚未备份的更改？</h2></div></div>
+    <p id="confirmText" class="confirm-text"></p>
+    <div class="dialog-actions"><button id="confirmCancel" type="button" class="btn btn-ghost">继续保留</button><button id="confirmAccept" type="button" class="btn btn-danger">确认放弃并继续</button></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script>/*__CORE__*/</script>
+  <script>/*__APP__*/</script>
+</body>
+</html>

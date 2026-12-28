@@ -1,24 +1,29 @@
-// main_menu.cpp：全局变量定义与登录/注册功能实现
+// main_menu.cpp：账号持久化、纯业务接口与交互菜单。
+// 文件统一使用 UTF-8 与 LF；读取时兼容旧文件常见的 BOM/CRLF。
 #include "main_menu.h"
+
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <system_error>
 
 using namespace std;
 
-string class_key; // 定义class_key变量
+string class_key;
+account accounts[MAX_ACCOUNT_COUNT];
+int account_count = 0;
+static int g_account_file_status = ACCOUNT_FILE_UNAVAILABLE;
 
-account accounts[100]; // 定义 accounts 数组
-int account_count = 0; // 定义账户数量计数器
-
-// 返回运行期账号文件的相对路径（规范数据文件是项目根目录下的 data/accounts.txt）。
-// 从项目根目录运行（如 .\build\math_viz.exe）时用 "data/accounts.txt"；
-// 从 build 目录运行（如 cd build 后 .\math_viz.exe）时用 "../data/accounts.txt"。
-// 两种方式读写的是同一个文件，重新构建不会覆盖已注册的账号。
 const char* accounts_file_path() {
-    FILE* fp = fopen("data/accounts.txt", "r");
+    FILE* fp = fopen("data/accounts.txt", "rb");
     if (fp) {
         fclose(fp);
         return "data/accounts.txt";
     }
-    fp = fopen("../data/accounts.txt", "r");
+    fp = fopen("../data/accounts.txt", "rb");
     if (fp) {
         fclose(fp);
         return "../data/accounts.txt";
@@ -26,12 +31,11 @@ const char* accounts_file_path() {
     return "data/accounts.txt";
 }
 
-bool check_key(string key) {
-    // 密码必须恰好为 12 位数字（与 README 中的规则一致）
+bool check_key(const string& key) {
     if (key.length() != 12) {
         return false;
     }
-    for (size_t i = 0; i < key.length(); i++) {
+    for (size_t i = 0; i < key.length(); ++i) {
         if (key[i] < '0' || key[i] > '9') {
             return false;
         }
@@ -39,180 +43,319 @@ bool check_key(string key) {
     return true;
 }
 
-// 用户名不能为空、不能包含空白字符，否则会破坏 accounts.txt 按空格分列的格式
 static bool valid_username(const string& name) {
-    if (name.empty() || name.length() > 32) {
+    if (name.empty()) {
         return false;
     }
-    for (size_t i = 0; i < name.length(); i++) {
-        if (isspace(static_cast<unsigned char>(name[i])) || name[i] == ' ') {
+    // 长度按 Unicode 码点计数，最多 32 个字符；字节数另设保护上限。
+    if (name.size() > 128) {
+        return false;
+    }
+    size_t characters = 0;
+    for (size_t i = 0; i < name.size();) {
+        unsigned char c = static_cast<unsigned char>(name[i]);
+        size_t width = 1;
+        if (c < 0x20 || c == 0x7f || c == ' ') {
             return false;
         }
+        if (c >= 0x80) {
+            if ((c & 0xe0) == 0xc0) width = 2;
+            else if ((c & 0xf0) == 0xe0) width = 3;
+            else if ((c & 0xf8) == 0xf0) width = 4;
+            else return false;
+            if (i + width > name.size()) return false;
+            for (size_t k = 1; k < width; ++k) {
+                if ((static_cast<unsigned char>(name[i + k]) & 0xc0) != 0x80) return false;
+            }
+            // 常见的 Unicode 空白：不区分具体码点，拒绝可能破坏文本格式的控制字符即可。
+            if (width == 2 && c == 0xc2 && i + 1 < name.size()) {
+                unsigned char next = static_cast<unsigned char>(name[i + 1]);
+                if (next >= 0x80 && next <= 0xa0) return false;
+            }
+        }
+        ++characters;
+        if (characters > 32) return false;
+        i += width;
     }
     return true;
 }
 
-void read_accounts_from_file() {
-    const char* path = accounts_file_path();
-    FILE* fp = fopen(path, "r");
+static string strip_cr(string value) {
+    if (!value.empty() && value.back() == '\r') {
+        value.pop_back();
+    }
+    return value;
+}
+
+static bool read_binary_file(const string& path, string& content) {
+    content.clear();
+    FILE* fp = fopen(path.c_str(), "rb");
     if (!fp) {
-        cerr << "无法打开文件 " << path << endl;
-        return;
+        return false;
     }
-
-    char buffer[256];
-    // 读取class_key
-    if (fgets(buffer, sizeof(buffer), fp)) {
-        buffer[strcspn(buffer, "\n")] = 0; // 移除换行符
-        class_key = buffer;
-    }
-
-    account_count = 0;
-    while (fgets(buffer, sizeof(buffer), fp) && account_count < 100) {
-        buffer[strcspn(buffer, "\n")] = 0; // 移除换行符
-        string line = buffer;
-        size_t space_pos = line.find(' ');
-        if (space_pos != string::npos) {
-            accounts[account_count].name = line.substr(0, space_pos);
-            accounts[account_count].key = line.substr(space_pos + 1);
-            account_count++;
-        } else {
-            cerr << "文件格式错误: " << line << endl;
+    char buffer[4096];
+    while (true) {
+        size_t got = fread(buffer, 1, sizeof(buffer), fp);
+        if (got > 0) content.append(buffer, got);
+        if (got < sizeof(buffer)) {
+            bool failed = ferror(fp) != 0;
+            fclose(fp);
+            return !failed;
         }
     }
+}
 
-    fclose(fp);
+int load_accounts_from_file() {
+    class_key.clear();
+    account_count = 0;
+    const char* path = accounts_file_path();
+    string content;
+    if (!read_binary_file(path, content)) {
+        g_account_file_status = ACCOUNT_FILE_UNAVAILABLE;
+        return g_account_file_status;
+    }
+    // 统一剥掉 CRLF 的 CR；也去掉 UTF-8 BOM。
+    if (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xef
+        && static_cast<unsigned char>(content[1]) == 0xbb && static_cast<unsigned char>(content[2]) == 0xbf) {
+        content.erase(0, 3);
+    }
+    size_t start = 0;
+    bool first = true;
+    while (start <= content.size()) {
+        size_t end = content.find('\n', start);
+        if (end == string::npos) end = content.size();
+        string line = strip_cr(content.substr(start, end - start));
+        start = end + 1;
+        if (first) {
+            class_key = line;
+            first = false;
+            if (class_key.empty()) {
+                class_key.clear();
+                account_count = 0;
+                g_account_file_status = ACCOUNT_FILE_CORRUPT;
+                return g_account_file_status;
+            }
+            if (end == content.size()) break;
+            continue;
+        }
+        if (line.empty()) {
+            if (end == content.size()) break;
+            continue;
+        }
+        size_t space_pos = line.find(' ');
+        if (space_pos == string::npos || space_pos == 0 || space_pos + 1 >= line.size()) {
+            class_key.clear();
+            account_count = 0;
+            g_account_file_status = ACCOUNT_FILE_CORRUPT;
+            return g_account_file_status;
+        }
+        if (account_count < MAX_ACCOUNT_COUNT) {
+            accounts[account_count].name = line.substr(0, space_pos);
+            accounts[account_count].key = line.substr(space_pos + 1);
+            ++account_count;
+        }
+        if (end == content.size()) break;
+    }
+    g_account_file_status = ACCOUNT_OK;
+    return ACCOUNT_OK;
+}
+
+void read_accounts_from_file() {
+    int status = load_accounts_from_file();
+    if (status != ACCOUNT_OK) {
+        cerr << "无法读取有效的账号数据：" << accounts_file_path() << endl;
+    }
+}
+
+static string canonical_accounts(string content) {
+    if (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xef
+        && static_cast<unsigned char>(content[1]) == 0xbb && static_cast<unsigned char>(content[2]) == 0xbf) {
+        content.erase(0, 3);
+    }
+    string normalized;
+    normalized.reserve(content.size() + 1);
+    for (size_t i = 0; i < content.size(); ++i) {
+        if (content[i] != '\r') normalized.push_back(content[i]);
+    }
+    if (!normalized.empty() && normalized.back() != '\n') normalized.push_back('\n');
+    return normalized;
+}
+
+static bool replace_file_atomically(const string& path, const string& content) {
+    string temporary_path = path + ".tmp";
+    FILE* fp = fopen(temporary_path.c_str(), "wb");
+    if (!fp) {
+        return false;
+    }
+    bool ok = content.empty() || fwrite(content.data(), 1, content.size(), fp) == content.size();
+    ok = fflush(fp) == 0 && ok;
+    int closed = fclose(fp);
+    ok = closed == 0 && ok;
+    if (!ok) {
+        remove(temporary_path.c_str());
+        return false;
+    }
+    error_code error;
+    filesystem::rename(filesystem::path(temporary_path), filesystem::path(path), error);
+    if (error) {
+        error_code ignored;
+        filesystem::remove(filesystem::path(temporary_path), ignored);
+        return false;
+    }
+    return true;
 }
 
 bool write_account_to_file(const string& name, const string& key) {
     const char* path = accounts_file_path();
-    // 先用只读方式确认账号文件存在，避免在目录/文件缺失时生成缺少班级口令首行的文件
-    FILE* check = fopen(path, "r");
-    if (!check) {
-        cerr << "无法打开文件 " << path << endl;
+    string original;
+    if (!read_binary_file(path, original)) {
         return false;
     }
-    fclose(check);
+    string next = canonical_accounts(original);
+    next += name + " " + key + "\n";
+    return replace_file_atomically(path, next);
+}
 
-    FILE* fp = fopen(path, "a");
-    if (!fp) {
-        cerr << "无法打开文件 " << path << endl;
-        return false;
+int account_login(const string& name, const string& key) {
+    if (g_account_file_status != ACCOUNT_OK) {
+        return g_account_file_status;
     }
+    for (int i = 0; i < account_count; ++i) {
+        if (accounts[i].name == name && accounts[i].key == key) {
+            return ACCOUNT_OK;
+        }
+    }
+    return ACCOUNT_BAD_CREDENTIALS;
+}
 
-    int written = fprintf(fp, "%s %s\n", name.c_str(), key.c_str());
-    int closed = fclose(fp);
-    return written > 0 && closed == 0;
+int account_register(const string& input_class_key, const string& name, const string& key) {
+    if (g_account_file_status != ACCOUNT_OK || class_key.empty()) {
+        return ACCOUNT_FILE_UNAVAILABLE;
+    }
+    if (account_count >= MAX_ACCOUNT_COUNT) {
+        return ACCOUNT_CAPACITY_REACHED;
+    }
+    if (input_class_key != class_key) {
+        return ACCOUNT_INVALID_CLASS_KEY;
+    }
+    if (!valid_username(name)) {
+        return ACCOUNT_INVALID_USERNAME;
+    }
+    for (int i = 0; i < account_count; ++i) {
+        if (accounts[i].name == name) {
+            return ACCOUNT_DUPLICATE_USER;
+        }
+    }
+    if (!check_key(key)) {
+        return ACCOUNT_INVALID_PASSWORD;
+    }
+    if (!write_account_to_file(name, key)) {
+        return ACCOUNT_WRITE_FAILED;
+    }
+    accounts[account_count].name = name;
+    accounts[account_count].key = key;
+    ++account_count;
+    return ACCOUNT_OK;
+}
+
+const char* account_status_message(int status) {
+    switch (status) {
+    case ACCOUNT_OK: return "成功";
+    case ACCOUNT_FILE_UNAVAILABLE: return "注册失败：账号数据文件不可用。";
+    case ACCOUNT_FILE_CORRUPT: return "账号数据文件格式错误。";
+    case ACCOUNT_INVALID_CLASS_KEY: return "class_key错误!";
+    case ACCOUNT_INVALID_USERNAME: return "输入错误：用户名不能为空、不能超过32个字符且不能包含空格或控制字符!";
+    case ACCOUNT_DUPLICATE_USER: return "注册失败：用户名已存在!";
+    case ACCOUNT_INVALID_PASSWORD: return "密码不符合要求!";
+    case ACCOUNT_CAPACITY_REACHED: return "注册失败：账号数量已达上限(100)!";
+    case ACCOUNT_WRITE_FAILED: return "注册失败：账号文件写入失败!";
+    case ACCOUNT_BAD_CREDENTIALS: return "用户名或密码错误!";
+    default: return "未知错误";
+    }
 }
 
 bool main_menu() {
-    read_accounts_from_file(); // 从文件读取账户信息和class_key
+    int file_status = load_accounts_from_file();
+    if (file_status != ACCOUNT_OK) {
+        cerr << account_status_message(file_status) << endl;
+    }
 
     while (true) {
-        cout << "欢迎使用math_Viz" << endl;
+        cout << "欢迎使用 math_viz · 数学谐振实验室" << endl;
         cout << "请选择功能:" << endl;
-        cout << "1. 登录" << endl; // 登录
-        cout << "2. 注册" << endl; // 注册
-        cout << "3. 退出" << endl; // 退出
+        cout << "1. 登录" << endl;
+        cout << "2. 注册" << endl;
+        cout << "3. 退出" << endl;
         int choice;
-     while (!(cin >> choice)) {
-    if (cin.eof()) {
-        return false; // 输入已结束，退出程序
-    }
-    cin.clear(); // 清除错误标志位
-    cin.ignore(numeric_limits<streamsize>::max(), '\n'); 
-    cerr << "输入无效，请输入一个整数: ";
-}
-cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        while (!(cin >> choice)) {
+            if (cin.eof()) {
+                return false;
+            }
+            cin.clear();
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');
+            cerr << "输入无效，请输入一个整数: ";
+        }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
-        string new_name, new_key;
-        string input_name, input_key, input_class_key;
-        bool found = false; // 将 found 变量的声明移到 switch 语句之前
-
-        switch (choice) {
-        case 1:
-            // 登录
+        if (choice == 1) {
+            string input_name, input_key;
             cout << "请输入用户名: ";
-            if (!getline(cin, input_name)) {
-                return false;
-            }
+            if (!getline(cin, input_name)) return false;
             cout << "请输入密码: ";
-            if (!getline(cin, input_key)) {
-                return false;
-            }
-            found = false;
-            for(int i = 0; i < account_count; i++) {
-                if(accounts[i].name == input_name && accounts[i].key == input_key) {
-                    cout << "登录成功!" << endl;
-                    found = true;
-                }
-            }
-            if (!found) {
-                cout << "用户名或密码错误!" << endl; 
-                break;
-            }
-           else {
+            if (!getline(cin, input_key)) return false;
+            input_name = strip_cr(input_name);
+            input_key = strip_cr(input_key);
+            int status = account_login(input_name, input_key);
+            if (status == ACCOUNT_OK) {
+                cout << "登录成功!" << endl;
                 return true;
             }
-        case 2:
-            // 注册
-            if (account_count >= 100) {
-                cout << "注册失败：账号数量已达上限(100)!" << endl;
-                break;
+            cout << account_status_message(status) << endl;
+        } else if (choice == 2) {
+            if (account_count >= MAX_ACCOUNT_COUNT) {
+                cout << account_status_message(ACCOUNT_CAPACITY_REACHED) << endl;
+                continue;
             }
-            if (class_key.empty()) {
-                cout << "注册失败：账号数据文件不可用。" << endl;
-                break;
+            if (g_account_file_status != ACCOUNT_OK || class_key.empty()) {
+                cout << account_status_message(ACCOUNT_FILE_UNAVAILABLE) << endl;
+                continue;
             }
+            string input_class_key, new_name, new_key;
             cout << "请输入class_key: ";
-            if (!getline(cin, input_class_key)) {
-                return false;
-            }
+            if (!getline(cin, input_class_key)) return false;
+            input_class_key = strip_cr(input_class_key);
             if (input_class_key != class_key) {
-                cout << "class_key错误!" << endl;
-                break;
+                cout << account_status_message(ACCOUNT_INVALID_CLASS_KEY) << endl;
+                continue;
             }
             cout << "请输入用户名: ";
-            if (!getline(cin, new_name)) {
-                return false;
-            }
+            if (!getline(cin, new_name)) return false;
+            new_name = strip_cr(new_name);
             if (!valid_username(new_name)) {
-                cout << "输入错误：用户名不能为空、不能超过32个字符且不能包含空格!" << endl;
-                break;
+                cout << account_status_message(ACCOUNT_INVALID_USERNAME) << endl;
+                continue;
             }
-            for (int i = 0; i < account_count; i++) {
-                if (accounts[i].name == new_name) {
-                    found = true;
-                    break;
-                }
+            bool duplicate = false;
+            for (int i = 0; i < account_count; ++i) {
+                if (accounts[i].name == new_name) duplicate = true;
             }
-            if (found) {
-                cout << "注册失败：用户名已存在!" << endl;
-                break;
+            if (duplicate) {
+                cout << account_status_message(ACCOUNT_DUPLICATE_USER) << endl;
+                continue;
             }
             cout << "请输入密码: ";
-            if (!getline(cin, new_key)) {
-                return false;
+            if (!getline(cin, new_key)) return false;
+            new_key = strip_cr(new_key);
+            if (!check_key(new_key)) {
+                cout << account_status_message(ACCOUNT_INVALID_PASSWORD) << endl;
+                continue;
             }
-            if (check_key(new_key)) {
-                if (!write_account_to_file(new_name, new_key)) {
-                    cout << "注册失败：账号文件写入失败!" << endl;
-                    break;
-                }
-                accounts[account_count].name = new_name;
-                accounts[account_count].key = new_key;
-                account_count++;
-                cout << "注册成功!" << endl;
-            } else {
-                cout << "密码不符合要求!" << endl;
-            }
-            break;
-        case 3:
-            // 退出
+            int status = account_register(input_class_key, new_name, new_key);
+            cout << (status == ACCOUNT_OK ? "注册成功!" : account_status_message(status)) << endl;
+        } else if (choice == 3) {
             return false;
-        default:
+        } else {
             cout << "无效的选择，请重试." << endl;
-            break;
         }
     }
 }
