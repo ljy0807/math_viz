@@ -2,71 +2,73 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   math_viz · 双主题精密科学仪器设计系统 (Obsidian ↔ Swiss Daylight Paper)
-   遵循 2 字体家族纪律：Manrope（界面/标题） + JetBrains Mono（数值读数/公式数据/遥测）
+   math_viz · 双主题光学精密科学仪器设计系统 (Obsidian Optical ↔ Swiss Daylight)
+   2 字体家族纪律：Manrope（界面/标题） + JetBrains Mono（数值读数/矩阵/遥测）
    显式 transition 属性，零紫蓝霓虹，零装饰胶囊，tabular-nums 防抖动
    ========================================================================== */
 
 :root,
 html[data-theme="obsidian"] {
-  --bg: #08090C;
-  --bg-canvas: #060709;
-  --surface: #101217;
-  --surface-glass: rgba(16, 18, 23, 0.84);
-  --surface-elevated: #171A22;
-  --surface-input: #0B0D12;
+  --bg: #05070B;
+  --bg-canvas: #06080D;
+  --surface: #0D1119;
+  --surface-glass: rgba(11, 15, 23, 0.78);
+  --surface-elevated: #161C29;
+  --surface-input: #090C13;
   --border: rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --ink: #F3F4F6;
-  --ink-2: #A8B0BE;
-  --ink-muted: #7C8494;
-  --signal-primary: #F5A623;
-  --signal-primary-ink: #120D04;
-  --signal-primary-soft: rgba(245, 166, 35, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --border-specular: rgba(255, 255, 255, 0.12);
+  --ink: #F4F6FA;
+  --ink-2: #B0B9C9;
+  --ink-muted: #7C879B;
+  --signal-primary: #FFB020;
+  --signal-primary-ink: #120C02;
+  --signal-primary-soft: rgba(255, 176, 32, 0.14);
   --signal-curve: #38BDF8;
   --signal-curve-soft: rgba(56, 189, 248, 0.14);
-  --signal-ok: #22C55E;
-  --signal-ok-soft: rgba(34, 197, 94, 0.14);
+  --signal-ok: #34D399;
+  --signal-ok-soft: rgba(52, 211, 153, 0.14);
   --signal-race: #FB7185;
   --signal-race-soft: rgba(251, 113, 133, 0.14);
   --signal-err: #F43F5E;
-  --signal-err-soft: rgba(244, 63, 94, 0.12);
+  --signal-err-soft: rgba(244, 63, 94, 0.13);
   --grid-minor: rgba(255, 255, 255, 0.045);
-  --grid-major: rgba(255, 255, 255, 0.11);
-  --axis-line: rgba(255, 255, 255, 0.34);
-  --shadow-float: 0 20px 48px rgba(0, 0, 0, 0.56);
+  --grid-major: rgba(255, 255, 255, 0.115);
+  --axis-line: rgba(255, 255, 255, 0.36);
+  --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --font-sans: 'Manrope', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
   color-scheme: dark;
 }
 
 html[data-theme="paper"] {
-  --bg: #F6F5F0;
-  --bg-canvas: #FBFBF8;
+  --bg: #F5F3EC;
+  --bg-canvas: #FCFBF7;
   --surface: #FFFFFF;
-  --surface-glass: rgba(255, 255, 255, 0.88);
-  --surface-elevated: #ECEAE2;
-  --surface-input: #F4F3EE;
-  --border: rgba(17, 19, 23, 0.11);
-  --border-strong: rgba(17, 19, 23, 0.22);
-  --ink: #111317;
-  --ink-2: #464C5E;
-  --ink-muted: #5F6678;
+  --surface-glass: rgba(255, 255, 255, 0.86);
+  --surface-elevated: #ECE9DF;
+  --surface-input: #F3F1EA;
+  --border: rgba(17, 20, 27, 0.10);
+  --border-strong: rgba(17, 20, 27, 0.22);
+  --border-specular: rgba(255, 255, 255, 0.9);
+  --ink: #10131A;
+  --ink-2: #444C5E;
+  --ink-muted: #5C6578;
   --signal-primary: #D9480F;
   --signal-primary-ink: #FFFFFF;
-  --signal-primary-soft: rgba(217, 72, 15, 0.11);
+  --signal-primary-soft: rgba(217, 72, 15, 0.10);
   --signal-curve: #1D4ED8;
-  --signal-curve-soft: rgba(29, 78, 216, 0.11);
-  --signal-ok: #0F766E;
-  --signal-ok-soft: rgba(15, 118, 110, 0.11);
-  --signal-race: #B45309;
-  --signal-race-soft: rgba(180, 83, 9, 0.11);
+  --signal-curve-soft: rgba(29, 78, 216, 0.10);
+  --signal-ok: #0D9488;
+  --signal-ok-soft: rgba(13, 148, 136, 0.11);
+  --signal-race: #BE123C;
+  --signal-race-soft: rgba(190, 18, 60, 0.10);
   --signal-err: #DC2626;
   --signal-err-soft: rgba(220, 38, 38, 0.09);
-  --grid-minor: rgba(17, 19, 23, 0.05);
-  --grid-major: rgba(17, 19, 23, 0.12);
-  --axis-line: rgba(17, 19, 23, 0.42);
-  --shadow-float: 0 18px 42px rgba(17, 19, 23, 0.12);
+  --grid-minor: rgba(17, 20, 27, 0.05);
+  --grid-major: rgba(17, 20, 27, 0.13);
+  --axis-line: rgba(17, 20, 27, 0.44);
+  --shadow-float: 0 20px 48px rgba(17, 20, 27, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   color-scheme: light;
 }
 
@@ -89,7 +91,7 @@ html, body, #root {
 
 body {
   overflow-x: hidden;
-  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tabular {
@@ -101,19 +103,90 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision noise veil for tactile depth (ultra-subtle, pure CSS) */
-.instrument-grain {
-  background-image: radial-gradient(var(--border) 0.5px, transparent 0.5px);
-  background-size: 20px 20px;
-}
-
-/* Optical panel surface */
+/* Specular optical glass panel */
 .hud-panel {
   background-color: var(--surface-glass);
   border: 1px solid var(--border);
-  backdrop-filter: blur(18px) saturate(120%);
-  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   box-shadow: var(--shadow-float);
+}
+
+/* Cursor-tracking specular light card for the 11-module observatory atlas */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--border-specular);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="paper"] .spotlight-card {
+  box-shadow: 0 8px 24px rgba(17, 20, 27, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 35%),
+    var(--signal-primary-soft),
+    transparent 62%
+  );
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spotlight-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--signal-primary);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="paper"] .spotlight-card:hover {
+  box-shadow: 0 18px 40px rgba(17, 20, 27, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Luminous primary action button with specular sweep */
+.hero-glow-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--signal-primary), color-mix(in srgb, var(--signal-primary) 82%, #FFE082));
+  color: var(--signal-primary-ink);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--signal-primary) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="paper"] .hero-glow-btn {
+  background: linear-gradient(135deg, #D9480F, #EA580C);
+  box-shadow: 0 10px 26px rgba(217, 72, 15, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.hero-glow-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--signal-primary) 44%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.hero-glow-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Subtle pulsing live indicator dot (only genuinely live reactive computation) */
+@keyframes pulse-live {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.live-dot {
+  animation: pulse-live 2.2s ease-in-out infinite;
 }
 
 /* Crisp focus visibility */
@@ -169,12 +242,13 @@ input[type="range"].precision-range::-webkit-slider-thumb {
   border-radius: 50%;
   background: var(--surface);
   border: 2px solid var(--signal-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 3px var(--signal-primary-soft), 0 2px 8px rgba(0, 0, 0, 0.4);
   cursor: grab;
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 input[type="range"].precision-range::-webkit-slider-thumb:hover {
   transform: scale(1.16);
+  box-shadow: 0 0 0 5px var(--signal-primary-soft), 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 input[type="range"].precision-range::-webkit-slider-thumb:active {
   cursor: grabbing;

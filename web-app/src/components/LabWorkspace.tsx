@@ -1,9 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
-  Check,
   Copy,
   Cpu,
   Download,
@@ -21,9 +21,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LAB_META, LAB_ORDER } from '../data/labs';
-import { buildLabModel } from '../engine/modelBuilder';
+import { buildLabModel, type ComputedLabModel } from '../engine/modelBuilder';
 import { drawLabStage } from '../renderers/canvas2d';
-import type { HoverPoint, ViewTransform } from '../renderers/canvas2d/primitives';
+import type { HoverPoint, InteractiveHandle, ViewTransform } from '../renderers/canvas2d/primitives';
 import { ThreeStage } from '../renderers/webgl/ThreeStage';
 import type {
   LabId,
@@ -36,7 +36,7 @@ import type {
 import { copyText, exportCanvasPng, exportCsv, exportJson } from '../utils/export';
 import { clamp, formatBytes, readPalette } from '../utils/format';
 import { ConvergenceChart } from './ConvergenceChart';
-import { LabControls } from './LabControls';
+import { LabControls, type UpdateCause } from './LabControls';
 import { MathTex } from './MathTex';
 
 interface LabWorkspaceProps {
@@ -44,6 +44,7 @@ interface LabWorkspaceProps {
   params: LabParams;
   theme: ThemeMode;
   telemetry: WasmTelemetry | null;
+  toast: string | null;
   onSelectLab: (id: LabId) => void;
   onUpdateParams: <K extends LabId>(id: K, patch: Partial<LabParams[K]>) => void;
   onBackToAtlas: () => void;
@@ -54,11 +55,53 @@ interface LabWorkspaceProps {
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 
+/**
+ * Detect transiently incomplete numeric tokens mid-keystroke so live updates
+ * don't flash red errors while the user types "-", ".", "1e-", etc.
+ */
+function isPartialToken(raw: string): boolean {
+  const s = raw.trim();
+  if (s === '' || s === '-' || s === '+' || s === '.' || s === '-.' || s === '+.') return true;
+  if (/^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?$/.test(s)) return true;
+  return false;
+}
+
+function hasPartialNumericInput(labId: LabId, params: LabParams): boolean {
+  if (labId === 'integral') return isPartialToken(params.integral.a) || isPartialToken(params.integral.b);
+  if (labId === 'derivative') return isPartialToken(params.derivative.x) || isPartialToken(params.derivative.h);
+  if (labId === 'root') return isPartialToken(params.root.a) || isPartialToken(params.root.b);
+  if (labId === 'extremum') return isPartialToken(params.extremum.a) || isPartialToken(params.extremum.b);
+  if (labId === 'quadratic') {
+    return (
+      isPartialToken(params.quadratic.a) ||
+      isPartialToken(params.quadratic.b) ||
+      isPartialToken(params.quadratic.c)
+    );
+  }
+  if (labId === 'linear') {
+    const n = params.linear.n;
+    for (let i = 0; i < n * n; i++) if (isPartialToken(params.linear.A[i] ?? '')) return true;
+    for (let i = 0; i < n; i++) if (isPartialToken(params.linear.b[i] ?? '')) return true;
+  }
+  if (labId === 'matrix') {
+    const n = params.matrix.n;
+    for (let i = 0; i < n * n; i++) if (isPartialToken(params.matrix.A[i] ?? '')) return true;
+    if (params.matrix.op !== 'power' && params.matrix.op !== 'transpose') {
+      for (let i = 0; i < n * n; i++) if (isPartialToken(params.matrix.B[i] ?? '')) return true;
+    }
+    if (params.matrix.op === 'power' && params.matrix.exponent.trim() === '') return true;
+  }
+  if (labId === 'base') return params.base.number.trim() === '' || params.base.number.trim() === '-';
+  if (labId === 'high') return params.high.expression.trim() === '';
+  return false;
+}
+
 export function LabWorkspace({
   labId,
   params,
   theme,
   telemetry,
+  toast,
   onSelectLab,
   onUpdateParams,
   onBackToAtlas,
@@ -76,31 +119,50 @@ export function LabWorkspace({
     panX: 0,
     panY: 0
   });
+  const handlesRef = useRef<InteractiveHandle[]>([]);
+  const activeHandleRef = useRef<InteractiveHandle | null>(null);
 
-  const [computeVersion, setComputeVersion] = useState(0);
-  const [dirty, setDirty] = useState(false);
+  const causeRef = useRef<UpdateCause>('switch');
+  const prevLabRef = useRef<LabId>(labId);
+  const lastValidModelRef = useRef<ComputedLabModel | null>(null);
+
   const [controlsOpen, setControlsOpen] = useState(() => window.innerWidth >= 960);
   const [chartOpen, setChartOpen] = useState(true);
   const [zen, setZen] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [hoverCursor, setHoverCursor] = useState<string>('grab');
 
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speedIdx, setSpeedIdx] = useState(2); // 1x
-  const [animPhase, setAnimPhase] = useState(1); // 0..1 morph for matrix/3d
+  const [speedIdx, setSpeedIdx] = useState(2);
+  const [animPhase, setAnimPhase] = useState(1);
+  const [clockSec, setClockSec] = useState(0);
   const [view, setView] = useState<ViewTransform>({ panX: 0, panY: 0, zoom: 1 });
   const [hover, setHover] = useState<HoverPoint | null>(null);
+  const [replayNonce, setReplayNonce] = useState(0);
+
+  if (prevLabRef.current !== labId) {
+    prevLabRef.current = labId;
+    causeRef.current = 'switch';
+  }
 
   const speed = SPEEDS[speedIdx];
   const meta = LAB_META[labId];
+  const labParamSlice = params[labId];
+  const typingHint = useMemo(() => hasPartialNumericInput(labId, params), [labId, params]);
 
-  // Rebuild model ONLY via real C++ WASM calls when lab or committed run version changes
+  // Live reactive C++ WASM computation — instant response on every completed input!
   const model = useMemo(() => {
-    void computeVersion;
-    return buildLabModel(labId, params);
+    void replayNonce;
+    if (typingHint && lastValidModelRef.current && lastValidModelRef.current.labId === labId) {
+      return lastValidModelRef.current;
+    }
+    const next = buildLabModel(labId, params);
+    lastValidModelRef.current = next;
+    return next;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [labId, computeVersion]);
+  }, [labId, labParamSlice, typingHint, replayNonce]);
 
   const palette = useMemo(() => {
     void theme;
@@ -114,13 +176,24 @@ export function LabWorkspace({
     return false;
   }, [labId, model.error, params.linear.n, params.linear.viewMode, params.matrix.n, params.matrix.viewMode]);
 
-  // Reset camera & playback when lab or recomputed model changes
+  // Smart playback choreography:
+  // - 'switch' / 'preset' / 'replay': play step-by-step derivation from frame 0 -> end
+  // - 'live' (typing / sliding / dragging): snap cleanly to final frame so new data shows IMMEDIATELY!
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setView({ panX: 0, panY: 0, zoom: 1 });
-    setDirty(false);
-    const isMorphLab = (labId === 'matrix' && params.matrix.viewMode === 'geom');
+    const cause = causeRef.current;
+    causeRef.current = 'live';
+
+    if (cause === 'switch') {
+      setView({ panX: 0, panY: 0, zoom: 1 });
+    }
+
+    const isMorphLab = labId === 'matrix' && params.matrix.viewMode === 'geom';
     if (reduced || model.error) {
+      setFrameIndex(Math.max(0, model.frameCount - 1));
+      setAnimPhase(1);
+      setPlaying(false);
+    } else if (cause === 'live') {
       setFrameIndex(Math.max(0, model.frameCount - 1));
       setAnimPhase(1);
       setPlaying(false);
@@ -133,21 +206,51 @@ export function LabWorkspace({
       setAnimPhase(1);
       setPlaying(model.frameCount > 1);
     }
-  }, [labId, model, params.matrix.viewMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labId, model, replayNonce]);
 
   const handleControlUpdate = useCallback(
-    <K extends LabId>(id: K, patch: Partial<LabParams[K]>, autoRun = false) => {
+    <K extends LabId>(id: K, patch: Partial<LabParams[K]>, cause: UpdateCause = 'live') => {
+      causeRef.current = cause;
       onUpdateParams(id, patch);
-      if (autoRun) {
-        setTimeout(() => setComputeVersion((v) => v + 1), 0);
-      } else {
-        setDirty(true);
-      }
     },
     [onUpdateParams]
   );
 
-  // Playback loop
+  const handleLivePatch = useCallback(
+    <K extends LabId>(id: K, patch: Partial<LabParams[K]>) => {
+      causeRef.current = 'live';
+      onUpdateParams(id, patch);
+    },
+    [onUpdateParams]
+  );
+
+  const handleReplay = useCallback(() => {
+    if (model.error) return;
+    causeRef.current = 'replay';
+    setReplayNonce((n) => n + 1);
+  }, [model.error]);
+
+  // Continuous ambient optical clock for Canvas 2D pulse rings (honors reduced motion)
+  useEffect(() => {
+    if (useThree) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+    let raf = 0;
+    const t0 = performance.now();
+    let lastEmit = 0;
+    const tick = (now: number) => {
+      if (now - lastEmit >= 33) {
+        lastEmit = now;
+        setClockSec((now - t0) * 0.001);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [useThree]);
+
+  // Playback loop for step-by-step derivation
   useEffect(() => {
     if (!playing || model.error) return;
     let raf = 0;
@@ -204,7 +307,7 @@ export function LabWorkspace({
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [useThree]);
 
-  // Draw High-DPI Canvas 2D stage
+  // Draw High-DPI Canvas 2D cinema stage
   useEffect(() => {
     if (useThree) return;
     const canvas = canvasRef.current;
@@ -225,6 +328,7 @@ export function LabWorkspace({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const handles: InteractiveHandle[] = [];
       drawLabStage(
         {
           ctx,
@@ -234,19 +338,24 @@ export function LabWorkspace({
           frameIndex,
           frameCount: model.frameCount,
           animPhase,
+          clockSec,
           view,
           hover,
-          zen
+          zen,
+          handles,
+          activeHandleId: activeHandleRef.current?.id ?? null
         },
-        model
+        model,
+        handleLivePatch
       );
+      handlesRef.current = handles;
     };
 
     render();
     const ro = new ResizeObserver(render);
     ro.observe(wrap);
     return () => ro.disconnect();
-  }, [useThree, palette, frameIndex, animPhase, view, hover, zen, model]);
+  }, [useThree, palette, frameIndex, animPhase, clockSec, view, hover, zen, model, handleLivePatch]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -300,13 +409,6 @@ export function LabWorkspace({
     setPlaying((p) => !p);
   };
 
-  const handleReplay = () => {
-    if (model.error) return;
-    setFrameIndex(0);
-    if (labId === 'matrix' && params.matrix.viewMode === 'geom') setAnimPhase(0);
-    setPlaying(true);
-  };
-
   const handleCopyHero = async () => {
     const ok = await copyText(readout.copyValue);
     if (ok) {
@@ -314,6 +416,13 @@ export function LabWorkspace({
       onToast('已复制高精度计算结果');
       setTimeout(() => setCopiedResult(false), 1600);
     }
+  };
+
+  const findHitHandle = (px: number, py: number): InteractiveHandle | null => {
+    for (const hd of handlesRef.current) {
+      if (Math.hypot(px - hd.px, py - hd.py) <= hd.radius) return hd;
+    }
+    return null;
   };
 
   const linearRes = (model.data as { response?: LinearBatchResponse } | null)?.response;
@@ -338,7 +447,10 @@ export function LabWorkspace({
           <select
             aria-label="切换实验"
             value={labId}
-            onChange={(e) => onSelectLab(e.target.value as LabId)}
+            onChange={(e) => {
+              causeRef.current = 'switch';
+              onSelectLab(e.target.value as LabId);
+            }}
             className="h-8 max-w-[170px] truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[12.5px] font-semibold text-[var(--ink)] focus:border-[var(--signal-primary)] focus:outline-none sm:max-w-[230px]"
           >
             {LAB_ORDER.map((id) => (
@@ -373,7 +485,6 @@ export function LabWorkspace({
             </span>
           </button>
 
-          {/* Theme Toggle */}
           <button
             type="button"
             id="themeToggle"
@@ -384,7 +495,6 @@ export function LabWorkspace({
             {theme === 'obsidian' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
 
-          {/* Export Dropdown */}
           <div className="relative">
             <button
               type="button"
@@ -437,7 +547,6 @@ export function LabWorkspace({
             )}
           </div>
 
-          {/* Zen Presentation Mode */}
           <button
             type="button"
             id="zenToggle"
@@ -453,7 +562,6 @@ export function LabWorkspace({
             <span className="hidden sm:inline">{zen ? '退出演示' : '演示模式'}</span>
           </button>
 
-          {/* Toggle Controls Panel */}
           {!zen && (
             <button
               type="button"
@@ -470,7 +578,6 @@ export function LabWorkspace({
 
       {/* Main Split: Dominant Canvas Stage + Collapsible 340px Control Dock */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Dominant Mathematical Stage */}
         <div
           ref={stageWrapRef}
           className="relative flex-1 overflow-hidden bg-[var(--bg-canvas)]"
@@ -492,8 +599,19 @@ export function LabWorkspace({
             <canvas
               ref={canvasRef}
               id="stageCanvas"
-              className="block h-full w-full cursor-grab active:cursor-grabbing"
+              className="block h-full w-full"
+              style={{ cursor: hoverCursor }}
               onPointerDown={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+                const hit = findHitHandle(px, py);
+                if (hit) {
+                  activeHandleRef.current = hit;
+                  setHoverCursor(hit.cursor);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  return;
+                }
                 dragRef.current = {
                   active: true,
                   x: e.clientX,
@@ -501,23 +619,43 @@ export function LabWorkspace({
                   panX: view.panX,
                   panY: view.panY
                 };
+                setHoverCursor('grabbing');
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
               onPointerMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                setHover({ px: e.clientX - rect.left, py: e.clientY - rect.top });
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+                setHover({ px, py });
+
+                if (activeHandleRef.current) {
+                  activeHandleRef.current.onDrag(px, py);
+                  return;
+                }
                 if (dragRef.current.active) {
                   const dx = e.clientX - dragRef.current.x;
                   const dy = e.clientY - dragRef.current.y;
                   setView((v) => ({ ...v, panX: dragRef.current.panX + dx, panY: dragRef.current.panY + dy }));
+                  return;
                 }
+                const hit = findHitHandle(px, py);
+                setHoverCursor(hit ? hit.cursor : 'grab');
               }}
-              onPointerUp={() => { dragRef.current.active = false; }}
-              onPointerLeave={() => { dragRef.current.active = false; setHover(null); }}
+              onPointerUp={() => {
+                activeHandleRef.current = null;
+                dragRef.current.active = false;
+                setHoverCursor('grab');
+              }}
+              onPointerLeave={() => {
+                activeHandleRef.current = null;
+                dragRef.current.active = false;
+                setHover(null);
+                setHoverCursor('grab');
+              }}
             />
           )}
 
-          {/* Reset Zoom button (appears only when zoomed/panned) */}
+          {/* Reset Zoom button */}
           {!useThree && (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) && (
             <button
               type="button"
@@ -529,7 +667,18 @@ export function LabWorkspace({
             </button>
           )}
 
-          {/* Bottom-left Floating Hero Readout + Live KaTeX Formula (with compact mobile play controls) */}
+          {/* Stage-centered ephemeral toast (never overlaps ConvergenceChart or plot titles!) */}
+          {toast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="hud-panel pointer-events-none absolute bottom-[152px] left-1/2 z-30 max-w-[calc(100%-24px)] -translate-x-1/2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] xl:bottom-[92px]"
+            >
+              {toast}
+            </div>
+          )}
+
+          {/* Bottom-left Floating Hero Readout + Live KaTeX Formula */}
           <div className="hud-panel pointer-events-auto absolute bottom-3 left-3 z-10 flex max-w-[min(365px,calc(100vw-24px))] flex-col gap-1 rounded-xl px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[11px] font-medium text-[var(--ink-muted)]">{readout.label}</span>
@@ -693,9 +842,9 @@ export function LabWorkspace({
                   params={params}
                   model={model}
                   frameIndex={frameIndex}
-                  dirty={dirty}
+                  typingHint={typingHint}
                   onUpdate={handleControlUpdate}
-                  onRun={() => setComputeVersion((v) => v + 1)}
+                  onReplay={handleReplay}
                   onSelectFrame={(idx) => {
                     setPlaying(false);
                     setFrameIndex(idx);

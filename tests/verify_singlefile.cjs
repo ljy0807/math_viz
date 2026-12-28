@@ -65,8 +65,15 @@ async function run() {
 
   await page.goto(FILE_URL, { waitUntil: 'load' });
   await page.waitForSelector('#quickDemoEnter', { timeout: 20000 });
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(550);
   await shot(page, '01-auth-obsidian.png');
+
+  // Capture Swiss Daylight Paper Auth screenshot as well
+  await page.click('button[aria-label="切换主题"]');
+  await page.waitForTimeout(450);
+  await shot(page, '13-auth-paper.png');
+  await page.click('button[aria-label="切换主题"]');
+  await page.waitForTimeout(300);
 
   // Verify wrong password fails cleanly
   await page.fill('#loginUser', 'student01');
@@ -79,7 +86,7 @@ async function run() {
   // One-click quick demo entry -> Atlas
   await page.click('#quickDemoEnter');
   await page.waitForSelector('[data-lab="pi"]', { timeout: 10000 });
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(600);
   await shot(page, '02-atlas-obsidian.png');
 
   // Check all 11 lab cards exist
@@ -97,8 +104,16 @@ async function run() {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(350);
   await shot(page, '03-pi-race-obsidian.png');
+
+  // LIVE REACTIVITY 1: pi sides live input (NO Run click!) — 2*12*sin(pi/24) = 3.132628613
+  await page.fill('input[aria-label="割圆边数 n"]', '12');
+  await page.waitForTimeout(180);
+  const pi12Val = (await page.locator('#primaryValue').textContent()) || '';
+  assert.ok(pi12Val.startsWith('3.1326'), `live pi n=12 failed, got: ${pi12Val}`);
+  await page.fill('input[aria-label="割圆边数 n"]', '96');
+  await page.waitForTimeout(150);
 
   // Test Canvas wheel zoom + reset button
   const canvasBox = await page.locator('#stageCanvas').boundingBox();
@@ -155,9 +170,17 @@ async function run() {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
 
-  // 04: Integral 3-method race in Swiss Daylight Paper theme
+  // 04: Integral 3-method race in Swiss Daylight Paper theme + LIVE REACTIVITY 2
   await page.selectOption('select[aria-label="切换实验"]', 'integral');
   await page.waitForTimeout(450);
+  const intBefore = (await page.locator('#primaryValue').textContent()) || '';
+  await page.fill('#input-int-b', '1');
+  await page.waitForTimeout(180);
+  const intAfter = (await page.locator('#primaryValue').textContent()) || '';
+  assert.notEqual(intBefore, intAfter, `live integral bound b=1 did not update: ${intBefore} -> ${intAfter}`);
+  // Restore sin(x) [0, pi] preset cleanly for the paper race screenshot
+  await page.click('text=sin(x) [0, π] 竞速');
+  await page.waitForTimeout(400);
   await page.click('#themeToggle');
   await page.waitForTimeout(350);
   await page.locator('#timeline').evaluate((el) => {
@@ -173,31 +196,56 @@ async function run() {
   await page.click('#themeToggle');
   await page.waitForTimeout(200);
 
-  // 05: Linear 3x3 real 3D equation planes (Three.js)
+  // 05: Linear 3x3 real 3D Fresnel glass planes (Three.js) + LIVE REACTIVITY 3
   await page.selectOption('select[aria-label="切换实验"]', 'linear');
-  await page.waitForTimeout(850);
+  await page.waitForTimeout(900);
+  const linBefore = (await page.locator('#primaryValue').textContent()) || '';
+  await page.fill('[data-cell="linB-0"]', '12');
+  await page.waitForTimeout(300);
+  const linAfter = (await page.locator('#primaryValue').textContent()) || '';
+  assert.notEqual(linBefore, linAfter, `live linear 3x3 edit failed: ${linBefore} -> ${linAfter}`);
+  await page.fill('[data-cell="linB-0"]', '8');
+  await page.waitForTimeout(550);
   await shot(page, '05-linear-3d-obsidian.png');
 
-  // Test Derivative V-shaped error curve & Quadratic dual view
+  // Test Derivative V-shaped error curve
   await page.selectOption('select[aria-label="切换实验"]', 'derivative');
   await page.waitForTimeout(500);
   const derVal = await page.locator('#primaryValue').textContent();
   assert.ok(derVal && derVal !== '输入被拒绝', 'derivative computed');
   await shot(page, '09-derivative-obsidian.png');
 
+  // Quadratic dual view + LIVE REACTIVITY 4 (partial typing guard + live complex roots!)
   await page.selectOption('select[aria-label="切换实验"]', 'quadratic');
   await page.waitForTimeout(400);
-  await page.click('text=共轭复根 (1, -2, 5)');
-  await page.waitForTimeout(400);
+  await page.fill('#input-quad-b', '-');
+  await page.waitForTimeout(150);
+  const quadPartial = (await page.locator('#primaryValue').textContent()) || '';
+  assert.ok(!quadPartial.includes('被拒绝'), `partial '-' input should hold last valid model, got: ${quadPartial}`);
+  await page.fill('#input-quad-b', '-2');
+  await page.fill('#input-quad-c', '5');
+  await page.waitForTimeout(200);
+  const quadComplex = (await page.locator('#primaryValue').textContent()) || '';
+  assert.ok(quadComplex.includes('2i'), `live quadratic complex roots failed, got: ${quadComplex}`);
   await shot(page, '10-quadratic-dual-obsidian.png');
 
-  // Verify 06: High precision Shunting-Yard stack reduction
+  // 12: Base conversion optical radix circuit
+  await page.selectOption('select[aria-label="切换实验"]', 'base');
+  await page.waitForTimeout(500);
+  await shot(page, '12-base-circuit-obsidian.png');
+
+  // 06: High precision Shunting-Yard dual-stack forge + LIVE REACTIVITY 5
   await page.selectOption('select[aria-label="切换实验"]', 'high');
   await page.waitForTimeout(450);
   await shot(page, '06-high-stack-obsidian.png');
+  await page.fill('#input-high-expr', '99999999999999999999+1');
+  await page.waitForTimeout(180);
+  const hpLive = (await page.locator('#primaryValue').textContent()) || '';
+  assert.equal(hpLive.trim(), '100000000000000000000', `live high-precision failed: ${hpLive}`);
+  console.log('PASS: ALL 5 live-input reactivity assertions (pi, integral, linear3d, quadratic+partial, high)');
 
-  // Verify Base conversion, Extremum, Root, Matrix, E
-  for (const id of ['e', 'root', 'extremum', 'matrix', 'base']) {
+  // Verify remaining labs
+  for (const id of ['e', 'root', 'extremum', 'matrix']) {
     await page.selectOption('select[aria-label="切换实验"]', id);
     await page.waitForTimeout(300);
     const val = await page.locator('#primaryValue').textContent();
@@ -219,7 +267,7 @@ async function run() {
   await page.selectOption('select[aria-label="切换实验"]', 'matrix');
   await page.waitForTimeout(350);
   await page.click('text=3D 立方体剪切幂');
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(800);
   await shot(page, '11-matrix-3d-obsidian.png');
 
   // Verify error rejection guard (tan pole in integral)

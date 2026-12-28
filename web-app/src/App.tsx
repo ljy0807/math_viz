@@ -156,6 +156,7 @@ export default function App() {
           params={params}
           theme={theme}
           telemetry={telemetry}
+          toast={toast}
           onSelectLab={handleSelectLab}
           onUpdateParams={handleUpdateParams}
           onBackToAtlas={() => {
@@ -185,12 +186,12 @@ export default function App() {
         }}
       />
 
-      {/* Ephemeral toast notification in clean lower-center band (never covers plot titles or bottom docks) */}
-      {toast && (
+      {/* Toast for auth & atlas views (in lab view it renders stage-centered inside LabWorkspace) */}
+      {toast && phase !== 'lab' && (
         <div
           role="status"
           aria-live="polite"
-          className="hud-panel pointer-events-none fixed bottom-[152px] left-1/2 z-[60] max-w-[calc(100vw-32px)] -translate-x-1/2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] xl:bottom-[96px]"
+          className="hud-panel pointer-events-none fixed bottom-6 left-1/2 z-[60] max-w-[calc(100vw-32px)] -translate-x-1/2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)]"
         >
           {toast}
         </div>

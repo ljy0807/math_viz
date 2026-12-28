@@ -2,7 +2,7 @@ import type { CurveData, PaletteColors } from '../../types/math';
 import { formatNum, niceTickStep, withAlpha } from '../../utils/format';
 
 export interface ViewTransform {
-  panX: number; // world-space pan offset or pixel pan
+  panX: number;
   panY: number;
   zoom: number;
 }
@@ -10,6 +10,16 @@ export interface ViewTransform {
 export interface HoverPoint {
   px: number;
   py: number;
+}
+
+export interface InteractiveHandle {
+  id: string;
+  px: number;
+  py: number;
+  radius: number;
+  cursor: 'grab' | 'ew-resize' | 'ns-resize' | 'move';
+  label: string;
+  onDrag: (px: number, py: number) => void;
 }
 
 export interface PlotRegion {
@@ -28,10 +38,13 @@ export interface RenderContext {
   palette: PaletteColors;
   frameIndex: number;
   frameCount: number;
-  animPhase: number; // continuous subtle phase for live transitions (0..1 or clock)
+  animPhase: number;
+  clockSec: number;
   view: ViewTransform;
   hover: HoverPoint | null;
   zen: boolean;
+  handles?: InteractiveHandle[];
+  activeHandleId?: string | null;
   onCursorReadout?: (text: string | null) => void;
 }
 
@@ -76,11 +89,21 @@ export function applyWorldZoom(
 }
 
 export function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, palette: PaletteColors): void {
-  ctx.fillStyle = palette.bgCanvas;
+  // Subtle optical studio radial lighting vignette
+  const g = ctx.createRadialGradient(w * 0.44, h * 0.36, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  if (palette.isPaper) {
+    g.addColorStop(0, '#FFFEFA');
+    g.addColorStop(1, '#F2EFE6');
+  } else {
+    g.addColorStop(0, '#0D1322');
+    g.addColorStop(0.55, '#070A12');
+    g.addColorStop(1, '#04060A');
+  }
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
-  // Ultra-subtle architectural blueprint dots
-  ctx.fillStyle = palette.isPaper ? 'rgba(17, 19, 23, 0.06)' : 'rgba(255, 255, 255, 0.032)';
+  // Delicate architectural blueprint dot grid
+  ctx.fillStyle = palette.isPaper ? 'rgba(17, 20, 27, 0.055)' : 'rgba(255, 255, 255, 0.036)';
   const step = 28;
   for (let x = (w % step) * 0.5; x < w; x += step) {
     for (let y = (h % step) * 0.5; y < h; y += step) {
@@ -100,66 +123,82 @@ export function drawGridAndAxes(
   xLabel = 'x',
   yLabel = 'y'
 ): { mapX: (x: number) => number; mapY: (y: number) => number; invX: (px: number) => number; invY: (py: number) => number } {
-  const mapX = (x: number) => region.left + ((x - xmin) / (xmax - xmin)) * region.width;
-  const mapY = (y: number) => region.bottom - ((y - ymin) / (ymax - ymin)) * region.height;
-  const invX = (px: number) => xmin + ((px - region.left) / region.width) * (xmax - xmin);
-  const invY = (py: number) => ymin + ((region.bottom - py) / region.height) * (ymax - ymin);
-
-  const stepX = niceTickStep(xmax - xmin, Math.max(4, Math.floor(region.width / 110)));
-  const stepY = niceTickStep(ymax - ymin, Math.max(4, Math.floor(region.height / 85)));
+  const spanX = Math.max(xmax - xmin, 1e-12);
+  const spanY = Math.max(ymax - ymin, 1e-12);
+  const mapX = (x: number) => region.left + ((x - xmin) / spanX) * region.width;
+  const mapY = (y: number) => region.bottom - ((y - ymin) / spanY) * region.height;
+  const invX = (px: number) => xmin + ((px - region.left) / region.width) * spanX;
+  const invY = (py: number) => ymin + ((region.bottom - py) / region.height) * spanY;
 
   ctx.save();
-  ctx.font = '500 10.5px "JetBrains Mono", monospace';
+  const xStep = niceTickStep(spanX, Math.max(4, Math.floor(region.width / 110)));
+  const yStep = niceTickStep(spanY, Math.max(4, Math.floor(region.height / 90)));
 
-  // Vertical grid & x ticks
-  const startX = Math.ceil(xmin / stepX) * stepX;
-  for (let x = startX; x <= xmax + stepX * 1e-6; x += stepX) {
-    const px = mapX(x);
-    if (px < region.left - 1 || px > region.right + 1) continue;
-    const isZero = Math.abs(x) < stepX * 1e-6;
-    ctx.strokeStyle = isZero ? palette.axisLine : palette.gridMinor;
-    ctx.lineWidth = isZero ? 1.25 : 1;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = palette.gridMinor;
+  const xStart = Math.ceil(xmin / xStep) * xStep;
+  for (let gx = xStart; gx <= xmax + xStep * 0.001; gx += xStep) {
+    const px = Math.round(mapX(gx)) + 0.5;
+    if (px < region.left || px > region.right) continue;
     ctx.beginPath();
     ctx.moveTo(px, region.top);
     ctx.lineTo(px, region.bottom);
     ctx.stroke();
-
-    ctx.fillStyle = isZero ? palette.ink : palette.inkMuted;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(formatNum(Math.abs(x) < stepX * 1e-9 ? 0 : x, 5), px, region.bottom + 7);
   }
-
-  // Horizontal grid & y ticks
-  const startY = Math.ceil(ymin / stepY) * stepY;
-  for (let y = startY; y <= ymax + stepY * 1e-6; y += stepY) {
-    const py = mapY(y);
-    if (py < region.top - 1 || py > region.bottom + 1) continue;
-    const isZero = Math.abs(y) < stepY * 1e-6;
-    ctx.strokeStyle = isZero ? palette.axisLine : palette.gridMinor;
-    ctx.lineWidth = isZero ? 1.25 : 1;
+  const yStart = Math.ceil(ymin / yStep) * yStep;
+  for (let gy = yStart; gy <= ymax + yStep * 0.001; gy += yStep) {
+    const py = Math.round(mapY(gy)) + 0.5;
+    if (py < region.top || py > region.bottom) continue;
     ctx.beginPath();
     ctx.moveTo(region.left, py);
     ctx.lineTo(region.right, py);
     ctx.stroke();
-
-    ctx.fillStyle = isZero ? palette.ink : palette.inkMuted;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(formatNum(Math.abs(y) < stepY * 1e-9 ? 0 : y, 5), region.left - 8, py);
   }
 
-  // Crisp optical frame border
   ctx.strokeStyle = palette.gridMajor;
-  ctx.lineWidth = 1;
   ctx.strokeRect(region.left, region.top, region.width, region.height);
 
-  // Axis end labels
+  ctx.strokeStyle = palette.axisLine;
+  ctx.lineWidth = 1.25;
+  if (ymin <= 0 && ymax >= 0) {
+    const y0 = Math.round(mapY(0)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(region.left, y0);
+    ctx.lineTo(region.right, y0);
+    ctx.stroke();
+  }
+  if (xmin <= 0 && xmax >= 0) {
+    const x0 = Math.round(mapX(0)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x0, region.top);
+    ctx.lineTo(x0, region.bottom);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = palette.inkMuted;
+  ctx.font = '500 10.5px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let gx = xStart; gx <= xmax + xStep * 0.001; gx += xStep) {
+    const px = mapX(gx);
+    if (px < region.left + 8 || px > region.right - 8) continue;
+    const clean = Math.abs(gx) < xStep * 1e-9 ? 0 : gx;
+    ctx.fillText(formatNum(clean, 5), px, region.bottom + 8);
+  }
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let gy = yStart; gy <= ymax + yStep * 0.001; gy += yStep) {
+    const py = mapY(gy);
+    if (py < region.top + 8 || py > region.bottom - 8) continue;
+    const clean = Math.abs(gy) < yStep * 1e-9 ? 0 : gy;
+    ctx.fillText(formatNum(clean, 5), region.left - 9, py);
+  }
+
   ctx.fillStyle = palette.ink2;
   ctx.font = '600 11px "Manrope", sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'bottom';
-  ctx.fillText(xLabel, region.right - 4, region.bottom - 6);
+  ctx.fillText(xLabel, region.right - 6, region.bottom - 6);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(yLabel, region.left + 8, region.top + 6);
@@ -168,50 +207,137 @@ export function drawGridAndAxes(
   return { mapX, mapY, invX, invY };
 }
 
+/**
+ * Multi-pass optical-bloom curve rendered directly from C++ WASM linear memory HEAPF64.
+ */
 export function drawCurveF64(
   ctx: CanvasRenderingContext2D,
   curve: CurveData | undefined,
   mapX: (x: number) => number,
   mapY: (y: number) => number,
   color: string,
-  lineWidth = 2.2
+  lineWidth = 2.2,
+  glow = true
 ): void {
   if (!curve || curve.count < 2) return;
   const pts = curve.points;
+  const tracePath = () => {
+    ctx.beginPath();
+    let drawing = false;
+    for (let i = 0; i < curve.count; i++) {
+      const x = pts[i * 2];
+      const y = pts[i * 2 + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        drawing = false;
+        continue;
+      }
+      const px = mapX(x);
+      const py = mapY(y);
+      if (!Number.isFinite(px) || !Number.isFinite(py) || Math.abs(py) > 20000) {
+        drawing = false;
+        continue;
+      }
+      if (!drawing) {
+        ctx.moveTo(px, py);
+        drawing = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+  };
+
   ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = lineWidth;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  let pen = false;
-  let prevPy = 0;
-  for (let i = 0; i < curve.count; i++) {
-    const x = pts[i * 2];
-    const y = pts[i * 2 + 1];
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      pen = false;
-      continue;
-    }
-    const px = mapX(x);
-    const py = mapY(y);
-    if (!Number.isFinite(py) || Math.abs(py) > 20000) {
-      pen = false;
-      continue;
-    }
-    // Break stroke across vertical asymptotes (e.g., tan)
-    if (pen && Math.abs(py - prevPy) > 1200) {
-      pen = false;
-    }
-    if (!pen) {
-      ctx.moveTo(px, py);
-      pen = true;
-    } else {
-      ctx.lineTo(px, py);
-    }
-    prevPy = py;
+  if (glow) {
+    ctx.strokeStyle = withAlpha(color, 0.22);
+    ctx.lineWidth = lineWidth + 5;
+    tracePath();
+    ctx.stroke();
   }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  tracePath();
   ctx.stroke();
+  ctx.restore();
+}
+
+export function drawGlowingPoint(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  color: string,
+  radius: number,
+  palette: PaletteColors,
+  pulsePhase?: number
+): void {
+  ctx.save();
+  if (!palette.isPaper) {
+    const aura = ctx.createRadialGradient(px, py, 0, px, py, radius * 3.8);
+    aura.addColorStop(0, withAlpha(color, 0.55));
+    aura.addColorStop(1, withAlpha(color, 0));
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(px, py, radius * 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (pulsePhase !== undefined) {
+    const ringT = (pulsePhase % 1.8) / 1.8;
+    ctx.strokeStyle = withAlpha(color, (1 - ringT) * 0.72);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(px, py, radius + ringT * 18, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  ctx.strokeStyle = palette.surface;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(px, py, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawDragHandle(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  label: string,
+  color: string,
+  palette: PaletteColors,
+  active: boolean
+): void {
+  ctx.save();
+  const r = active ? 8 : 6.5;
+  ctx.fillStyle = withAlpha(color, active ? 0.34 : 0.16);
+  ctx.beginPath();
+  ctx.arc(px, py, r + 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = palette.surface;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = active ? 2.6 : 2;
+  ctx.beginPath();
+  ctx.arc(px, py, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = '600 10px "JetBrains Mono", monospace';
+  const tw = ctx.measureText(label).width;
+  const bx = px - tw * 0.5 - 5;
+  const by = py - r - 24;
+  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.92)' : 'rgba(9,12,19,0.88)';
+  ctx.strokeStyle = withAlpha(color, 0.55);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, tw + 10, 17, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, px, by + 8.5);
   ctx.restore();
 }
 
@@ -220,14 +346,14 @@ export function drawCrosshair(
   region: PlotRegion,
   hover: HoverPoint | null,
   palette: PaletteColors,
-  label: string
+  readoutText: string
 ): void {
   if (!hover) return;
   if (hover.px < region.left || hover.px > region.right || hover.py < region.top || hover.py > region.bottom) {
     return;
   }
   ctx.save();
-  ctx.strokeStyle = withAlpha(palette.ink, palette.isPaper ? 0.25 : 0.28);
+  ctx.strokeStyle = withAlpha(palette.ink2, 0.36);
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
@@ -238,28 +364,22 @@ export function drawCrosshair(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Floating pill readout next to crosshair
   ctx.font = '500 10.5px "JetBrains Mono", monospace';
-  const tw = ctx.measureText(label).width;
-  const bw = tw + 16;
-  const bh = 22;
-  let bx = hover.px + 12;
-  let by = hover.py - bh - 10;
-  if (bx + bw > region.right) bx = hover.px - bw - 12;
-  if (by < region.top) by = hover.py + 12;
-
-  ctx.fillStyle = palette.surface;
+  const tw = ctx.measureText(readoutText).width;
+  const bx = Math.min(region.right - tw - 16, Math.max(region.left + 8, hover.px + 12));
+  const by = Math.max(region.top + 8, hover.py - 30);
+  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.94)' : 'rgba(11,15,23,0.92)';
   ctx.strokeStyle = palette.gridMajor;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.roundRect(bx, by, bw, bh, 5);
+  ctx.roundRect(bx, by, tw + 14, 22, 6);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = palette.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, bx + 8, by + bh * 0.5 + 0.5);
+  ctx.fillText(readoutText, bx + 7, by + 11);
   ctx.restore();
 }
 
@@ -272,7 +392,7 @@ export function drawStageBadgeText(
   align: CanvasTextAlign = 'left'
 ): void {
   ctx.save();
-  ctx.font = '500 11px "JetBrains Mono", monospace';
+  ctx.font = '500 11.5px "JetBrains Mono", monospace';
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'top';
@@ -284,43 +404,31 @@ export function drawErrorStage(rc: RenderContext, message: string): void {
   const { ctx, w, h, palette } = rc;
   drawBackground(ctx, w, h, palette);
   const cx = w * 0.5;
-  const cy = h * 0.46;
-  const r = Math.min(w, h) * 0.085;
+  const cy = (h - 140) * 0.5;
 
   ctx.save();
-  ctx.strokeStyle = withAlpha(palette.err, 0.55);
-  ctx.fillStyle = withAlpha(palette.err, 0.08);
+  ctx.strokeStyle = withAlpha(palette.err, 0.5);
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = withAlpha(palette.err, 0.22);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = palette.err;
-  ctx.font = `700 ${Math.round(r * 0.9)}px "JetBrains Mono", monospace`;
+  ctx.font = '700 28px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('!', cx, cy + 2);
+  ctx.fillText('!', cx, cy + 1);
 
-  ctx.font = '600 15px "Manrope", sans-serif';
   ctx.fillStyle = palette.ink;
-  ctx.fillText('原生 C++ 核心拒绝了当前输入', cx, cy + r + 32);
+  ctx.font = '700 16px "Manrope", sans-serif';
+  ctx.fillText('C++ 原生边界护栏已拦截', cx, cy + 84);
 
-  ctx.font = '400 13px "Manrope", sans-serif';
   ctx.fillStyle = palette.ink2;
-  const maxW = Math.min(w * 0.65, 520);
-  const chars = Array.from(message);
-  let line = '';
-  let row = 0;
-  for (const ch of chars) {
-    if (ctx.measureText(line + ch).width > maxW && line) {
-      ctx.fillText(line, cx, cy + r + 60 + row * 22);
-      line = ch;
-      row++;
-    } else {
-      line += ch;
-    }
-  }
-  if (line) ctx.fillText(line, cx, cy + r + 60 + row * 22);
+  ctx.font = '500 12.5px "Manrope", sans-serif';
+  ctx.fillText(message.slice(0, 96), cx, cy + 112);
   ctx.restore();
 }

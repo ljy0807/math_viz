@@ -12,6 +12,8 @@ import {
   drawBackground,
   drawCrosshair,
   drawCurveF64,
+  drawDragHandle,
+  drawGlowingPoint,
   drawGridAndAxes,
   drawStageBadgeText,
   getSafePlotRegion,
@@ -20,12 +22,39 @@ import {
 
 const TAU = Math.PI * 2;
 
+export interface AnalysisDragCallbacks {
+  onIntegralBounds?: (a: number, b: number) => void;
+  onDerivativePoint?: (x: number, h?: number) => void;
+}
+
+/**
+ * Sample curve Y value near x via linear interpolation of the real C++ HEAPF64 buffer.
+ */
+function sampleCurveAt(curve: CurveData | undefined, targetX: number): number | null {
+  if (!curve || curve.count < 2) return null;
+  const pts = curve.points;
+  const n = curve.count;
+  const x0 = pts[0];
+  const x1 = pts[(n - 1) * 2];
+  if (Math.abs(x1 - x0) < 1e-12) return null;
+  const u = clamp((targetX - x0) / (x1 - x0), 0, 1);
+  const fIdx = u * (n - 1);
+  const i0 = Math.floor(fIdx);
+  const i1 = Math.min(n - 1, i0 + 1);
+  const t = fIdx - i0;
+  const y0 = pts[i0 * 2 + 1];
+  const y1 = pts[i1 * 2 + 1];
+  if (!Number.isFinite(y0) || !Number.isFinite(y1)) return null;
+  return y0 + (y1 - y0) * t;
+}
+
 export function drawIntegral(
   rc: RenderContext,
   data: { response: IntegralBatchResponse; fnName: string; race: boolean },
-  curve?: CurveData
+  curve?: CurveData,
+  onDrag?: (patch: { a?: string; b?: string }) => void
 ): void {
-  const { ctx, w, h, palette, frameIndex, view, hover } = rc;
+  const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
   const region = getSafePlotRegion(w, h, rc.zen);
   const res = data.response;
@@ -53,7 +82,7 @@ export function drawIntegral(
     ymin -= 1;
   }
   const padY = (ymax - ymin) * 0.14;
-  const padX = (res.b - res.a) * 0.06;
+  const padX = (res.b - res.a) * 0.08;
   const world = applyWorldZoom(res.a - padX, res.b + padX, ymin - padY, ymax + padY, view, region);
   const { mapX, mapY, invX } = drawGridAndAxes(ctx, region, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', data.fnName);
 
@@ -63,7 +92,7 @@ export function drawIntegral(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Midpoint rectangles from C++ slices
+  // Gradient luminous Riemann columns from C++ slices
   let hoveredSlice: { x: number; w: number; y: number } | null = null;
   for (let i = 0; i < slices.length; i++) {
     const s = slices[i];
@@ -76,40 +105,111 @@ export function drawIntegral(
     const isHovered = hover && hover.px >= x0 && hover.px <= x1;
     if (isHovered) hoveredSlice = { x: s.x, w: s.w, y: s.y };
 
-    ctx.fillStyle = withAlpha(
-      s.y >= 0 ? palette.primary : palette.race,
-      isHovered ? 0.36 : palette.isPaper ? 0.16 : 0.2
-    );
+    const col = s.y >= 0 ? palette.primary : palette.race;
+    const grad = ctx.createLinearGradient(0, s.y >= 0 ? top : yZero, 0, s.y >= 0 ? yZero : top + rectH);
+    grad.addColorStop(0, withAlpha(col, isHovered ? 0.46 : palette.isPaper ? 0.24 : 0.30));
+    grad.addColorStop(1, withAlpha(col, isHovered ? 0.14 : 0.04));
+    ctx.fillStyle = grad;
     ctx.fillRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
-    ctx.strokeStyle = withAlpha(s.y >= 0 ? palette.primary : palette.race, isHovered ? 0.95 : 0.55);
-    ctx.lineWidth = isHovered ? 1.5 : 0.9;
+    ctx.strokeStyle = withAlpha(col, isHovered ? 0.95 : 0.62);
+    ctx.lineWidth = isHovered ? 1.6 : 0.9;
     ctx.strokeRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
   }
 
-  // Trapezoid overlay chords in race mode
-  if (data.race && slices.length <= 64 && curve && curve.count >= 2) {
-    ctx.strokeStyle = palette.curve;
+  // Trapezoid chord overlay & Simpson quadratic parabolic arches in race mode
+  if (data.race && curve && curve.count >= 3) {
+    const k = Math.max(2, Math.min(raceItem.n, 32));
+    // Trapezoid dashed chords (cyan)
+    ctx.strokeStyle = withAlpha(palette.curve, 0.85);
     ctx.lineWidth = 1.4;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    const k = Math.max(2, Math.min(raceItem.n, 32));
     for (let i = 0; i <= k; i++) {
-      const targetX = res.a + ((res.b - res.a) * i) / k;
-      const sampleIdx = clamp(Math.round((i / k) * (curve.count - 1)), 0, curve.count - 1);
-      const y = curve.points[sampleIdx * 2 + 1];
-      if (!Number.isFinite(y)) continue;
-      const px = mapX(targetX);
-      const py = mapY(y);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      const tx = res.a + ((res.b - res.a) * i) / k;
+      const ty = sampleCurveAt(curve, tx);
+      if (ty === null) continue;
+      if (i === 0) ctx.moveTo(mapX(tx), mapY(ty));
+      else ctx.lineTo(mapX(tx), mapY(ty));
     }
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Simpson parabolic arches (emerald) over pairs of subintervals
+    const pairs = Math.max(1, Math.min(Math.floor(k / 2), 16));
+    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
+    ctx.lineWidth = 1.5;
+    for (let p = 0; p < pairs; p++) {
+      const xa = res.a + ((res.b - res.a) * p) / pairs;
+      const xb = res.a + ((res.b - res.a) * (p + 1)) / pairs;
+      const xm = (xa + xb) * 0.5;
+      const ya = sampleCurveAt(curve, xa);
+      const ym = sampleCurveAt(curve, xm);
+      const yb = sampleCurveAt(curve, xb);
+      if (ya === null || ym === null || yb === null) continue;
+      ctx.beginPath();
+      for (let s = 0; s <= 12; s++) {
+        const u = s / 12;
+        const x = xa + (xb - xa) * u;
+        // Exact Lagrange quadratic passing through (xa,ya), (xm,ym), (xb,yb)
+        const L0 = ((x - xm) * (x - xb)) / ((xa - xm) * (xa - xb));
+        const L1 = ((x - xa) * (x - xb)) / ((xm - xa) * (xm - xb));
+        const L2 = ((x - xa) * (x - xm)) / ((xb - xa) * (xb - xm));
+        const y = ya * L0 + ym * L1 + yb * L2;
+        if (s === 0) ctx.moveTo(mapX(x), mapY(y));
+        else ctx.lineTo(mapX(x), mapY(y));
+      }
+      ctx.stroke();
+    }
   }
 
-  // Exact high-density C++ curve from linear memory HEAPF64
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.3);
+  // Luminous exact curve from C++ HEAPF64
+  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
+
+  // Laser vertical gate lines at a & b
+  [res.a, res.b].forEach((val, idx) => {
+    const gx = mapX(val);
+    ctx.strokeStyle = withAlpha(idx === 0 ? palette.curve : palette.primary, 0.58);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(gx, region.top);
+    ctx.lineTo(gx, region.bottom);
+    ctx.stroke();
+  });
+
   ctx.restore();
+
+  // Register interactive draggable handles for a and b
+  if (rc.handles && onDrag) {
+    const hy = clamp(yZero, region.top + 36, region.bottom - 20);
+    const pax = mapX(res.a);
+    const pbx = mapX(res.b);
+    rc.handles.push({
+      id: 'int-a',
+      px: pax,
+      py: hy,
+      radius: 16,
+      cursor: 'ew-resize',
+      label: `a=${formatNum(res.a, 3)}`,
+      onDrag: (px) => {
+        const next = Math.min(res.b - 0.1, Number(invX(px).toFixed(3)));
+        if (Number.isFinite(next)) onDrag({ a: String(next) });
+      }
+    });
+    rc.handles.push({
+      id: 'int-b',
+      px: pbx,
+      py: hy,
+      radius: 16,
+      cursor: 'ew-resize',
+      label: `b=${formatNum(res.b, 3)}`,
+      onDrag: (px) => {
+        const next = Math.max(res.a + 0.1, Number(invX(px).toFixed(3)));
+        if (Number.isFinite(next)) onDrag({ b: String(next) });
+      }
+    });
+    drawDragHandle(ctx, pax, hy, `a=${formatNum(res.a, 3)}`, palette.curve, palette, rc.activeHandleId === 'int-a');
+    drawDragHandle(ctx, pbx, hy, `b=${formatNum(res.b, 3)}`, palette.primary, palette, rc.activeHandleId === 'int-b');
+  }
 
   drawStageBadgeText(
     ctx,
@@ -119,10 +219,11 @@ export function drawIntegral(
     palette.primary
   );
 
-  if (hover) {
+  void clockSec;
+  if (hover && !rc.activeHandleId) {
     const label = hoveredSlice
       ? `x_mid=${formatNum(hoveredSlice.x, 5)}  f=${formatNum(hoveredSlice.y, 5)}  area=${formatNum(hoveredSlice.y * hoveredSlice.w, 5)}`
-      : `x=${formatNum(invX(hover.px), 5)}`;
+      : `x=${formatNum(invX(hover.px), 5)} · 拖动 a/b 端点实时改区间`;
     drawCrosshair(ctx, region, hover, palette, label);
   }
 }
@@ -130,9 +231,10 @@ export function drawIntegral(
 export function drawDerivative(
   rc: RenderContext,
   data: { response: DerivativeBatchResponse; fnName: string; halfSpan: number },
-  curve?: CurveData
+  curve?: CurveData,
+  onDrag?: (patch: { x?: string; h?: string }) => void
 ): void {
-  const { ctx, w, h, palette, frameIndex, view, hover } = rc;
+  const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
   const region = getSafePlotRegion(w, h, rc.zen);
   const res = data.response;
@@ -163,14 +265,13 @@ export function drawDerivative(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Exact tangent line (if analytic exact derivative is known from C++)
   if (res.hasExact && res.exact !== null) {
     const lx = world.xmin;
     const rx = world.xmax;
     const ly = res.centerValue + res.exact * (lx - res.x);
     const ry = res.centerValue + res.exact * (rx - res.x);
-    ctx.strokeStyle = withAlpha(palette.ok, 0.72);
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
+    ctx.lineWidth = 1.6;
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
     ctx.moveTo(mapX(lx), mapY(ly));
@@ -179,51 +280,68 @@ export function drawDerivative(
     ctx.setLineDash([]);
   }
 
-  // Δx / Δy right triangle between (x-h, f(x-h)) and (x+h, f(x+h))
+  // Translucent glass Δx / Δy slope triangle
   const pxL = mapX(f.leftPoint);
   const pyL = mapY(f.leftValue);
   const pxR = mapX(f.rightPoint);
   const pyR = mapY(f.rightValue);
-  ctx.fillStyle = withAlpha(palette.curve, 0.12);
+  const triGrad = ctx.createLinearGradient(pxL, pyL, pxR, pyR);
+  triGrad.addColorStop(0, withAlpha(palette.curve, 0.16));
+  triGrad.addColorStop(1, withAlpha(palette.primary, 0.12));
+  ctx.fillStyle = triGrad;
   ctx.beginPath();
   ctx.moveTo(pxL, pyL);
   ctx.lineTo(pxR, pyL);
   ctx.lineTo(pxR, pyR);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = withAlpha(palette.curve, 0.55);
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = withAlpha(palette.curve, 0.65);
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // Extended secant line from C++ central difference endpoints
+  // Golden glowing secant beam
   const extL = world.xmin;
   const extR = world.xmax;
+  if (!palette.isPaper) {
+    ctx.strokeStyle = withAlpha(palette.primary, 0.25);
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(mapX(extL), mapY(res.centerValue + f.value * (extL - res.x)));
+    ctx.lineTo(mapX(extR), mapY(res.centerValue + f.value * (extR - res.x)));
+    ctx.stroke();
+  }
   ctx.strokeStyle = palette.primary;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.1;
   ctx.beginPath();
   ctx.moveTo(mapX(extL), mapY(res.centerValue + f.value * (extL - res.x)));
   ctx.lineTo(mapX(extR), mapY(res.centerValue + f.value * (extR - res.x)));
   ctx.stroke();
 
-  // Original C++ function curve
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.3);
+  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
 
-  // Secant sample points
-  [
-    { x: f.leftPoint, y: f.leftValue, c: palette.curve },
-    { x: f.rightPoint, y: f.rightValue, c: palette.curve },
-    { x: res.x, y: res.centerValue, c: palette.primary }
-  ].forEach((pt, idx) => {
-    ctx.fillStyle = pt.c;
-    ctx.strokeStyle = palette.surface;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(mapX(pt.x), mapY(pt.y), idx === 2 ? 5.2 : 4.2, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-  });
+  drawGlowingPoint(ctx, pxL, pyL, palette.curve, 4.4, palette);
+  drawGlowingPoint(ctx, pxR, pyR, palette.curve, 4.4, palette);
+  drawGlowingPoint(ctx, mapX(res.x), mapY(res.centerValue), palette.primary, 5.4, palette, clockSec);
 
   ctx.restore();
+
+  if (rc.handles && onDrag) {
+    const cx = mapX(res.x);
+    const cy = mapY(res.centerValue);
+    rc.handles.push({
+      id: 'der-x',
+      px: cx,
+      py: cy,
+      radius: 16,
+      cursor: 'ew-resize',
+      label: `x=${formatNum(res.x, 3)}`,
+      onDrag: (px) => {
+        const next = Number(invX(px).toFixed(3));
+        if (Number.isFinite(next)) onDrag({ x: String(next) });
+      }
+    });
+    drawDragHandle(ctx, cx, cy, `x=${formatNum(res.x, 3)}`, palette.primary, palette, rc.activeHandleId === 'der-x');
+  }
 
   drawStageBadgeText(
     ctx,
@@ -232,8 +350,8 @@ export function drawDerivative(
     region.top - 22,
     palette.primary
   );
-  if (hover) {
-    drawCrosshair(ctx, region, hover, palette, `x=${formatNum(invX(hover.px), 5)}  y=${formatNum(invY(hover.py), 5)}`);
+  if (hover && !rc.activeHandleId) {
+    drawCrosshair(ctx, region, hover, palette, `x=${formatNum(invX(hover.px), 5)}  y=${formatNum(invY(hover.py), 5)} · 拖动 x 点移动切点`);
   }
 }
 
@@ -251,7 +369,7 @@ export function drawRoot(
   },
   curve?: CurveData
 ): void {
-  const { ctx, w, h, palette, frameIndex, view, hover } = rc;
+  const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
   const region = getSafePlotRegion(w, h, rc.zen);
   const idx = Math.min(frameIndex, data.steps.length - 1);
@@ -290,13 +408,17 @@ export function drawRoot(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Active bisection bracket band
+  // Volumetric cyan light curtain for active bracket
   const bx1 = mapX(step.left);
   const bx2 = mapX(step.right);
-  ctx.fillStyle = withAlpha(palette.curve, palette.isPaper ? 0.1 : 0.14);
+  const cGrad = ctx.createLinearGradient(0, region.top, 0, region.bottom);
+  cGrad.addColorStop(0, withAlpha(palette.curve, palette.isPaper ? 0.16 : 0.24));
+  cGrad.addColorStop(0.5, withAlpha(palette.curve, palette.isPaper ? 0.08 : 0.10));
+  cGrad.addColorStop(1, withAlpha(palette.curve, palette.isPaper ? 0.16 : 0.22));
+  ctx.fillStyle = cGrad;
   ctx.fillRect(bx1, region.top, Math.max(2, bx2 - bx1), region.height);
-  ctx.strokeStyle = withAlpha(palette.curve, 0.72);
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = withAlpha(palette.curve, 0.85);
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(bx1, region.top);
   ctx.lineTo(bx1, region.bottom);
@@ -304,41 +426,30 @@ export function drawRoot(
   ctx.lineTo(bx2, region.bottom);
   ctx.stroke();
 
-  // Function curve
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.3);
+  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
 
-  // Midpoint vertical probe and residual marker
+  // Midpoint probe laser
   const mx = mapX(step.mid);
   const my = mapY(clamp(step.fmid, world.ymin, world.ymax));
   ctx.strokeStyle = palette.primary;
-  ctx.lineWidth = 1.3;
+  ctx.lineWidth = 1.4;
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
   ctx.moveTo(mx, my);
   ctx.lineTo(mx, y0);
   ctx.stroke();
   ctx.setLineDash([]);
+  drawGlowingPoint(ctx, mx, my, palette.primary, 5.2, palette);
 
-  ctx.fillStyle = palette.primary;
-  ctx.strokeStyle = palette.surface;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(mx, my, 5, 0, TAU);
-  ctx.fill();
-  ctx.stroke();
-
-  // Locked root marker on final step
+  // Double target-lock pulse reticle on convergence
   if (idx >= data.steps.length - 1) {
     const rx = mapX(data.response.root);
-    ctx.strokeStyle = palette.ok;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(rx, y0, 9, 0, TAU);
+    ctx.arc(rx, y0, 12, 0, TAU);
     ctx.stroke();
-    ctx.fillStyle = palette.ok;
-    ctx.beginPath();
-    ctx.arc(rx, y0, 4, 0, TAU);
-    ctx.fill();
+    drawGlowingPoint(ctx, rx, y0, palette.ok, 5, palette, clockSec);
   }
   ctx.restore();
 
@@ -367,7 +478,7 @@ export function drawExtremum(
   },
   curve?: CurveData
 ): void {
-  const { ctx, w, h, palette, frameIndex, view, hover } = rc;
+  const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
   const region = getSafePlotRegion(w, h, rc.zen);
   const idx = Math.min(frameIndex, data.steps.length - 1);
@@ -396,16 +507,21 @@ export function drawExtremum(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Dim discarded region outside [left, right]
+  // Dim discarded region outside [left, right] + illuminate golden corridor
   const bx1 = mapX(step.left);
   const bx2 = mapX(step.right);
-  ctx.fillStyle = withAlpha(palette.ink, palette.isPaper ? 0.06 : 0.18);
+  ctx.fillStyle = withAlpha(palette.ink, palette.isPaper ? 0.08 : 0.24);
   ctx.fillRect(region.left, region.top, Math.max(0, bx1 - region.left), region.height);
   ctx.fillRect(bx2, region.top, Math.max(0, region.right - bx2), region.height);
 
-  // Active golden section bracket lines
-  ctx.strokeStyle = withAlpha(palette.primary, 0.55);
-  ctx.lineWidth = 1.2;
+  const corGrad = ctx.createLinearGradient(0, region.top, 0, region.bottom);
+  corGrad.addColorStop(0, withAlpha(palette.primary, 0.18));
+  corGrad.addColorStop(1, withAlpha(palette.primary, 0.03));
+  ctx.fillStyle = corGrad;
+  ctx.fillRect(bx1, region.top, Math.max(1, bx2 - bx1), region.height);
+
+  ctx.strokeStyle = withAlpha(palette.primary, 0.72);
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.moveTo(bx1, region.top);
   ctx.lineTo(bx1, region.bottom);
@@ -413,13 +529,11 @@ export function drawExtremum(
   ctx.lineTo(bx2, region.bottom);
   ctx.stroke();
 
-  // Function curve
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.3);
+  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
 
-  // Golden probe points x1, x2
   [
-    { x: step.x1, y: step.f1, lbl: 'x₁' },
-    { x: step.x2, y: step.f2, lbl: 'x₂' }
+    { x: step.x1, y: step.f1 },
+    { x: step.x2, y: step.f2 }
   ].forEach((p) => {
     if (!Number.isFinite(p.y)) return;
     const px = mapX(p.x);
@@ -431,30 +545,19 @@ export function drawExtremum(
     ctx.lineTo(px, region.bottom);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = palette.curve;
-    ctx.beginPath();
-    ctx.arc(px, py, 4.2, 0, TAU);
-    ctx.fill();
+    drawGlowingPoint(ctx, px, py, palette.curve, 4.4, palette);
   });
 
-  // Best point horizontal guide + target marker
   const ox = mapX(step.bestX);
   const oy = mapY(step.bestF);
-  ctx.strokeStyle = withAlpha(palette.ok, 0.6);
+  ctx.strokeStyle = withAlpha(palette.ok, 0.65);
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(region.left, oy);
   ctx.lineTo(region.right, oy);
   ctx.stroke();
   ctx.setLineDash([]);
-
-  ctx.fillStyle = palette.primary;
-  ctx.strokeStyle = palette.surface;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(ox, oy, 5.5, 0, TAU);
-  ctx.fill();
-  ctx.stroke();
+  drawGlowingPoint(ctx, ox, oy, palette.primary, 5.8, palette, clockSec);
   ctx.restore();
 
   drawStageBadgeText(
