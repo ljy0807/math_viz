@@ -10,6 +10,8 @@ import {
   Maximize2,
   Minimize2,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pause,
@@ -17,24 +19,31 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
-  Sun
+  Sun,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LAB_META, LAB_ORDER } from '../data/labs';
+import { LAB_META, LAB_ORDER, SECTORS } from '../data/labs';
 import { buildLabModel, type ComputedLabModel } from '../engine/modelBuilder';
 import { drawLabStage } from '../renderers/canvas2d';
 import type { HoverPoint, InteractiveHandle, ViewTransform } from '../renderers/canvas2d/primitives';
-import { ThreeStage } from '../renderers/webgl/ThreeStage';
+import { ThreeStage, type ThreeMode } from '../renderers/webgl/ThreeStage';
 import type {
+  BigBatchResponse,
+  BigIntStep,
+  EBatchResponse,
   LabId,
   LabParams,
   LinearBatchResponse,
   MatrixBatchResponse,
+  SectorId,
   ThemeMode,
   WasmTelemetry
 } from '../types/math';
 import { copyText, exportCanvasPng, exportCsv, exportJson } from '../utils/export';
 import { clamp, formatBytes, readPalette } from '../utils/format';
+import { isSoundEnabled, playConvergenceChord, playScrubChime, setSoundEnabled } from '../utils/sound';
 import { ConvergenceChart } from './ConvergenceChart';
 import { LabControls, type UpdateCause } from './LabControls';
 import { MathTex } from './MathTex';
@@ -55,10 +64,13 @@ interface LabWorkspaceProps {
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 
-/**
- * Detect transiently incomplete numeric tokens mid-keystroke so live updates
- * don't flash red errors while the user types "-", ".", "1e-", etc.
- */
+const SECTOR_ACCENTS: Record<SectorId, string> = {
+  spectrum: '#5CE1FF',
+  analysis: '#5EF2C4',
+  algebra: '#98B4FF',
+  number: '#FFD180'
+};
+
 function isPartialToken(raw: string): boolean {
   const s = raw.trim();
   if (s === '' || s === '-' || s === '+' || s === '.' || s === '-.' || s === '+.') return true;
@@ -72,11 +84,7 @@ function hasPartialNumericInput(labId: LabId, params: LabParams): boolean {
   if (labId === 'root') return isPartialToken(params.root.a) || isPartialToken(params.root.b);
   if (labId === 'extremum') return isPartialToken(params.extremum.a) || isPartialToken(params.extremum.b);
   if (labId === 'quadratic') {
-    return (
-      isPartialToken(params.quadratic.a) ||
-      isPartialToken(params.quadratic.b) ||
-      isPartialToken(params.quadratic.c)
-    );
+    return isPartialToken(params.quadratic.a) || isPartialToken(params.quadratic.b) || isPartialToken(params.quadratic.c);
   }
   if (labId === 'linear') {
     const n = params.linear.n;
@@ -113,11 +121,7 @@ export function LabWorkspace({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const threeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number; panX: number; panY: number }>({
-    active: false,
-    x: 0,
-    y: 0,
-    panX: 0,
-    panY: 0
+    active: false, x: 0, y: 0, panX: 0, panY: 0
   });
   const handlesRef = useRef<InteractiveHandle[]>([]);
   const activeHandleRef = useRef<InteractiveHandle | null>(null);
@@ -126,12 +130,18 @@ export function LabWorkspace({
   const prevLabRef = useRef<LabId>(labId);
   const lastValidModelRef = useRef<ComputedLabModel | null>(null);
 
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1280);
   const [controlsOpen, setControlsOpen] = useState(() => window.innerWidth >= 960);
   const [chartOpen, setChartOpen] = useState(true);
   const [zen, setZen] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [hoverCursor, setHoverCursor] = useState<string>('grab');
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+  const [prefer3D, setPrefer3D] = useState<Record<string, boolean>>({
+    e: true,
+    high: true
+  });
 
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -152,7 +162,6 @@ export function LabWorkspace({
   const labParamSlice = params[labId];
   const typingHint = useMemo(() => hasPartialNumericInput(labId, params), [labId, params]);
 
-  // Live reactive C++ WASM computation — instant response on every completed input!
   const model = useMemo(() => {
     void replayNonce;
     if (typingHint && lastValidModelRef.current && lastValidModelRef.current.labId === labId) {
@@ -169,16 +178,17 @@ export function LabWorkspace({
     return readPalette();
   }, [theme]);
 
-  const useThree = useMemo(() => {
-    if (model.error) return false;
-    if (labId === 'linear' && params.linear.n === 3 && params.linear.viewMode === '3d') return true;
-    if (labId === 'matrix' && params.matrix.n === 3 && params.matrix.viewMode === 'geom') return true;
-    return false;
-  }, [labId, model.error, params.linear.n, params.linear.viewMode, params.matrix.n, params.matrix.viewMode]);
+  const supports3DToggle = labId === 'e' || labId === 'high';
+  const threeMode: ThreeMode | null = useMemo(() => {
+    if (model.error) return null;
+    if (labId === 'linear' && params.linear.n === 3 && params.linear.viewMode === '3d') return 'linear3d';
+    if (labId === 'matrix' && params.matrix.n === 3 && params.matrix.viewMode === 'geom') return 'matrix3d';
+    if (labId === 'e' && prefer3D.e) return 'e3d';
+    if (labId === 'high' && prefer3D.high) return 'high3d';
+    return null;
+  }, [labId, model.error, params.linear.n, params.linear.viewMode, params.matrix.n, params.matrix.viewMode, prefer3D]);
+  const useThree = threeMode !== null;
 
-  // Smart playback choreography:
-  // - 'switch' / 'preset' / 'replay': play step-by-step derivation from frame 0 -> end
-  // - 'live' (typing / sliding / dragging): snap cleanly to final frame so new data shows IMMEDIATELY!
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const cause = causeRef.current;
@@ -197,6 +207,7 @@ export function LabWorkspace({
       setFrameIndex(Math.max(0, model.frameCount - 1));
       setAnimPhase(1);
       setPlaying(false);
+      playScrubChime(0.45 + ((model.frameCount % 6) * 0.08));
     } else if (isMorphLab) {
       setFrameIndex(0);
       setAnimPhase(0);
@@ -231,7 +242,6 @@ export function LabWorkspace({
     setReplayNonce((n) => n + 1);
   }, [model.error]);
 
-  // Continuous ambient optical clock for Canvas 2D pulse rings (honors reduced motion)
   useEffect(() => {
     if (useThree) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -250,7 +260,6 @@ export function LabWorkspace({
     return () => cancelAnimationFrame(raf);
   }, [useThree]);
 
-  // Playback loop for step-by-step derivation
   useEffect(() => {
     if (!playing || model.error) return;
     let raf = 0;
@@ -266,6 +275,7 @@ export function LabWorkspace({
           const next = prev + (dt * speed) / 1400;
           if (next >= 1) {
             setPlaying(false);
+            playConvergenceChord();
             return 1;
           }
           return next;
@@ -279,6 +289,7 @@ export function LabWorkspace({
             const next = prev + steps;
             if (next >= model.frameCount - 1) {
               setPlaying(false);
+              playConvergenceChord();
               return model.frameCount - 1;
             }
             return next;
@@ -293,7 +304,6 @@ export function LabWorkspace({
     return () => cancelAnimationFrame(raf);
   }, [playing, model.error, model.frameCount, model.frameMs, speed, labId, params.matrix.viewMode]);
 
-  // Native non-passive wheel listener so preventDefault() never triggers passive-listener console errors
   useEffect(() => {
     if (useThree) return;
     const canvas = canvasRef.current;
@@ -307,7 +317,6 @@ export function LabWorkspace({
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [useThree]);
 
-  // Draw High-DPI Canvas 2D cinema stage
   useEffect(() => {
     if (useThree) return;
     const canvas = canvasRef.current;
@@ -331,19 +340,8 @@ export function LabWorkspace({
       const handles: InteractiveHandle[] = [];
       drawLabStage(
         {
-          ctx,
-          w,
-          h,
-          palette,
-          frameIndex,
-          frameCount: model.frameCount,
-          animPhase,
-          clockSec,
-          view,
-          hover,
-          zen,
-          handles,
-          activeHandleId: activeHandleRef.current?.id ?? null
+          ctx, w, h, palette, frameIndex, frameCount: model.frameCount, animPhase, clockSec,
+          view, hover, zen, handles, activeHandleId: activeHandleRef.current?.id ?? null
         },
         model,
         handleLivePatch
@@ -357,7 +355,6 @@ export function LabWorkspace({
     return () => ro.disconnect();
   }, [useThree, palette, frameIndex, animPhase, clockSec, view, hover, zen, model, handleLivePatch]);
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -365,25 +362,18 @@ export function LabWorkspace({
       if (e.key === ' ') {
         e.preventDefault();
         if (labId === 'matrix' && params.matrix.viewMode === 'geom' && animPhase >= 1) {
-          setAnimPhase(0);
-          setPlaying(true);
+          setAnimPhase(0); setPlaying(true);
         } else if (frameIndex >= model.frameCount - 1 && model.frameCount > 1) {
-          setFrameIndex(0);
-          setPlaying(true);
+          setFrameIndex(0); setPlaying(true);
         } else {
           setPlaying((p) => !p);
         }
       } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setPlaying(false);
-        setFrameIndex((i) => Math.max(0, i - 1));
+        e.preventDefault(); setPlaying(false); setFrameIndex((i) => Math.max(0, i - 1));
       } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setPlaying(false);
-        setFrameIndex((i) => Math.min(model.frameCount - 1, i + 1));
+        e.preventDefault(); setPlaying(false); setFrameIndex((i) => Math.min(model.frameCount - 1, i + 1));
       } else if (e.key === 'r' || e.key === 'R') {
-        setView({ panX: 0, panY: 0, zoom: 1 });
-        onToast('视图已回正');
+        setView({ panX: 0, panY: 0, zoom: 1 }); onToast('视图已回正');
       } else if (e.key === 'p' || e.key === 'P') {
         setZen((z) => !z);
       } else if (e.key === 'Escape') {
@@ -427,21 +417,38 @@ export function LabWorkspace({
 
   const linearRes = (model.data as { response?: LinearBatchResponse } | null)?.response;
   const matrixRes = (model.data as { response?: MatrixBatchResponse } | null)?.response;
+  const eRes = (model.data as EBatchResponse | null) ?? undefined;
+  const highRes = (model.data as { response: BigBatchResponse; steps: BigIntStep[]; expression: string } | null) ?? undefined;
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--ink)]">
-      {/* 52px Single-line Precision Top Bar */}
-      <header className="relative z-30 flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-glass)] px-3 backdrop-blur-md md:px-4">
+    <div className="relative flex h-screen w-full flex-col overflow-hidden text-[var(--ink)]">
+      <div className="cosmic-backdrop" aria-hidden="true" />
+      <div className="cosmic-aurora cosmic-aurora-a" aria-hidden="true" />
+      <div className="cosmic-aurora cosmic-aurora-b" aria-hidden="true" />
+
+      {/* 54px Observatory Top Command Bar */}
+      <header className="relative z-30 flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-glass)] px-3 backdrop-blur-md md:px-4">
         <div className="flex min-w-0 items-center gap-2">
+          {!zen && (
+            <button
+              type="button"
+              id="railToggle"
+              onClick={() => setRailOpen((o) => !o)}
+              aria-label={railOpen ? '收起星轨导航' : '展开星轨导航'}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--signal-primary)] hover:text-[var(--ink)] transition-colors"
+            >
+              {railOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             id="backToAtlas"
             onClick={onBackToAtlas}
             aria-label="返回实验总览"
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] font-medium text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">总览</span>
+            <span className="hidden sm:inline">星图</span>
           </button>
 
           <select
@@ -451,7 +458,7 @@ export function LabWorkspace({
               causeRef.current = 'switch';
               onSelectLab(e.target.value as LabId);
             }}
-            className="h-8 max-w-[170px] truncate rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-[12.5px] font-semibold text-[var(--ink)] focus:border-[var(--signal-primary)] focus:outline-none sm:max-w-[230px]"
+            className="h-8 max-w-[160px] truncate rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-[12.5px] font-semibold text-[var(--ink)] focus:border-[var(--signal-primary)] focus:outline-none sm:max-w-[215px]"
           >
             {LAB_ORDER.map((id) => (
               <option key={id} value={id}>
@@ -466,15 +473,14 @@ export function LabWorkspace({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Live WASM Compute Telemetry Badge */}
           <button
             type="button"
             id="openInspector"
             onClick={onOpenInspector}
             title="点击查看完整 C++ WASM 原生证据与构建指纹"
-            className="hidden h-8 items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] hover:border-[var(--signal-ok)]/60 transition-colors md:inline-flex"
+            className="hidden h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] hover:border-[var(--signal-ok)]/60 transition-colors md:inline-flex"
           >
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--signal-ok)]" />
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--signal-ok)] live-dot" />
             <Cpu className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
             <span className="mono-num text-[var(--ink-2)]">{telemetry?.method ?? 'info'}</span>
             <span className="mono-num font-semibold text-[var(--signal-ok)]">
@@ -487,10 +493,30 @@ export function LabWorkspace({
 
           <button
             type="button"
+            id="audioToggle"
+            onClick={() => {
+              const next = !soundOn;
+              setSoundEnabled(next);
+              setSoundOn(next);
+              onToast(next ? '已开启五声音阶谐振音效' : '已静音音效');
+            }}
+            aria-label={soundOn ? '关闭音效' : '开启谐振音效'}
+            title={soundOn ? '关闭谐振音效' : '开启谐振音效'}
+            className={`grid h-8 w-8 place-items-center rounded-lg border transition-colors ${
+              soundOn
+                ? 'border-[var(--signal-primary)] bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
+            type="button"
             id="themeToggle"
             onClick={onToggleTheme}
             aria-label="切换暗曜石或浅色手稿主题"
-            className="grid h-8 w-8 place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
           >
             {theme === 'obsidian' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
@@ -501,14 +527,14 @@ export function LabWorkspace({
               id="exportMenuBtn"
               onClick={() => setExportOpen((o) => !o)}
               aria-label="导出图像或数据"
-              className="grid h-8 w-8 place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
             </button>
             {exportOpen && (
               <div
                 onMouseLeave={() => setExportOpen(false)}
-                className="hud-panel absolute right-0 top-10 z-50 flex w-36 flex-col gap-1 rounded-lg p-1.5"
+                className="hud-panel absolute right-0 top-10 z-50 flex w-36 flex-col gap-1 rounded-xl p-1.5"
               >
                 <button
                   type="button"
@@ -517,7 +543,7 @@ export function LabWorkspace({
                     const ok = exportCanvasPng(useThree ? threeCanvasRef.current : canvasRef.current, `math_viz_${labId}.png`);
                     onToast(ok ? '已导出高清画布 PNG' : '当前视图不支持 PNG 导出');
                   }}
-                  className="rounded px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
+                  className="rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
                 >
                   导出高清 PNG
                 </button>
@@ -528,7 +554,7 @@ export function LabWorkspace({
                     exportCsv(model.table.headers, model.table.rows.map((r) => r.cells), `math_viz_${labId}.csv`);
                     onToast('已导出计算步骤 CSV');
                   }}
-                  className="rounded px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
+                  className="rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
                 >
                   导出步骤 CSV
                 </button>
@@ -539,7 +565,7 @@ export function LabWorkspace({
                     exportJson(model.rawPayload, `math_viz_${labId}.json`);
                     onToast('已导出原生回包 JSON');
                   }}
-                  className="rounded px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
+                  className="rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--ink)] hover:bg-[var(--surface-elevated)]"
                 >
                   导出原始 JSON
                 </button>
@@ -552,7 +578,7 @@ export function LabWorkspace({
             id="zenToggle"
             onClick={() => setZen((z) => !z)}
             title={zen ? '退出答辩演示禅模式 (P / Esc)' : '进入答辩演示禅模式 (P)'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
               zen
                 ? 'border-[var(--signal-primary)] bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
@@ -568,7 +594,7 @@ export function LabWorkspace({
               id="controlsToggle"
               onClick={() => setControlsOpen((o) => !o)}
               aria-label={controlsOpen ? '收起参数面板' : '展开参数面板'}
-              className="grid h-8 w-8 place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
             >
               {controlsOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
             </button>
@@ -576,21 +602,87 @@ export function LabWorkspace({
         </div>
       </header>
 
-      {/* Main Split: Dominant Canvas Stage + Collapsible 340px Control Dock */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      {/* 3-Column Deep-Space Observatory Workspace */}
+      <div className="relative z-10 flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5">
+        {/* Left Persistent Glowing Observatory Rail */}
+        <AnimatePresence initial={false}>
+          {!zen && railOpen && (
+            <motion.nav
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 192, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              aria-label="实验星轨导航"
+              className="hud-panel absolute bottom-2.5 left-2.5 top-2.5 z-30 shrink-0 overflow-hidden rounded-2xl xl:static"
+            >
+              <div className="thin-scroll flex h-full w-[192px] flex-col gap-3 overflow-y-auto p-2.5">
+                {SECTORS.map((sec) => {
+                  const acc = SECTOR_ACCENTS[sec.id];
+                  return (
+                    <div key={sec.id} className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 px-2 pb-1 text-[10.5px] font-semibold tracking-[0.08em] text-[var(--ink-muted)]">
+                        <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: acc }} />
+                        <span>{sec.title}</span>
+                      </div>
+                      {sec.ids.map((id) => {
+                        const m = LAB_META[id];
+                        const active = id === labId;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-rail-lab={id}
+                            onClick={() => {
+                              causeRef.current = 'switch';
+                              onSelectLab(id);
+                              if (window.innerWidth < 1280) setRailOpen(false);
+                            }}
+                            className={`relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors ${
+                              active
+                                ? 'bg-[var(--surface-elevated)] text-[var(--ink)]'
+                                : 'text-[var(--ink-2)] hover:bg-[var(--surface-input)] hover:text-[var(--ink)]'
+                            }`}
+                            style={active ? { boxShadow: `inset 2px 0 0 ${acc}, 0 4px 16px rgba(0,0,0,0.28)` } : undefined}
+                          >
+                            <span
+                              className="mono-num grid h-6 w-6 shrink-0 place-items-center rounded-lg text-[13px] font-bold"
+                              style={{
+                                backgroundColor: active ? `${acc}26` : 'transparent',
+                                color: active ? acc : 'var(--ink-muted)'
+                              }}
+                            >
+                              {m.symbol}
+                            </span>
+                            <span className="truncate">{m.shortTitle}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </motion.nav>
+          )}
+        </AnimatePresence>
+
+        {/* Center Beveled Observatory Stage Aperture */}
         <div
           ref={stageWrapRef}
-          className="relative flex-1 overflow-hidden bg-[var(--bg-canvas)]"
+          className="observatory-frame relative flex-1 overflow-hidden rounded-2xl bg-[var(--bg-canvas)]"
           onDoubleClick={() => {
             setView({ panX: 0, panY: 0, zoom: 1 });
             onToast('视角已复位');
           }}
         >
-          {useThree ? (
+          {useThree && threeMode ? (
             <ThreeStage
-              mode={labId === 'linear' ? 'linear3d' : 'matrix3d'}
-              linearData={labId === 'linear' ? linearRes : undefined}
-              matrixData={labId === 'matrix' ? matrixRes : undefined}
+              mode={threeMode}
+              linearData={threeMode === 'linear3d' ? linearRes : undefined}
+              matrixData={threeMode === 'matrix3d' ? matrixRes : undefined}
+              eData={threeMode === 'e3d' ? eRes : undefined}
+              eActiveIndex={frameIndex}
+              highData={threeMode === 'high3d' ? highRes : undefined}
+              highActiveIndex={frameIndex}
               morphT={animPhase}
               palette={palette}
               canvasRefOut={(el) => { threeCanvasRef.current = el; }}
@@ -612,13 +704,7 @@ export function LabWorkspace({
                   e.currentTarget.setPointerCapture(e.pointerId);
                   return;
                 }
-                dragRef.current = {
-                  active: true,
-                  x: e.clientX,
-                  y: e.clientY,
-                  panX: view.panX,
-                  panY: view.panY
-                };
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY, panX: view.panX, panY: view.panY };
                 setHoverCursor('grabbing');
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
@@ -627,59 +713,79 @@ export function LabWorkspace({
                 const px = e.clientX - rect.left;
                 const py = e.clientY - rect.top;
                 setHover({ px, py });
-
-                if (activeHandleRef.current) {
-                  activeHandleRef.current.onDrag(px, py);
-                  return;
-                }
+                if (activeHandleRef.current) { activeHandleRef.current.onDrag(px, py); return; }
                 if (dragRef.current.active) {
-                  const dx = e.clientX - dragRef.current.x;
-                  const dy = e.clientY - dragRef.current.y;
-                  setView((v) => ({ ...v, panX: dragRef.current.panX + dx, panY: dragRef.current.panY + dy }));
+                  setView((v) => ({
+                    ...v,
+                    panX: dragRef.current.panX + (e.clientX - dragRef.current.x),
+                    panY: dragRef.current.panY + (e.clientY - dragRef.current.y)
+                  }));
                   return;
                 }
                 const hit = findHitHandle(px, py);
                 setHoverCursor(hit ? hit.cursor : 'grab');
               }}
-              onPointerUp={() => {
-                activeHandleRef.current = null;
-                dragRef.current.active = false;
-                setHoverCursor('grab');
-              }}
-              onPointerLeave={() => {
-                activeHandleRef.current = null;
-                dragRef.current.active = false;
-                setHover(null);
-                setHoverCursor('grab');
-              }}
+              onPointerUp={() => { activeHandleRef.current = null; dragRef.current.active = false; setHoverCursor('grab'); }}
+              onPointerLeave={() => { activeHandleRef.current = null; dragRef.current.active = false; setHover(null); setHoverCursor('grab'); }}
             />
           )}
 
-          {/* Reset Zoom button */}
+          {/* Top-right 3D/2D Mode Switcher for e and high */}
+          {supports3DToggle && !model.error && (
+            <div className="hud-panel absolute right-3.5 top-3.5 z-10 flex gap-1 rounded-xl p-1">
+              <button
+                type="button"
+                aria-pressed={!!prefer3D[labId]}
+                onClick={() => setPrefer3D((p) => ({ ...p, [labId]: true }))}
+                className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
+                  prefer3D[labId]
+                    ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
+                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                }`}
+              >
+                3D 星穹
+              </button>
+              <button
+                type="button"
+                aria-pressed={!prefer3D[labId]}
+                onClick={() => setPrefer3D((p) => ({ ...p, [labId]: false }))}
+                className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
+                  !prefer3D[labId]
+                    ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
+                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                }`}
+              >
+                2D 剖析
+              </button>
+            </div>
+          )}
+
+          {/* Reset Zoom pill */}
           {!useThree && (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) && (
             <button
               type="button"
               onClick={() => setView({ panX: 0, panY: 0, zoom: 1 })}
-              className="hud-panel absolute right-4 top-4 z-10 inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--signal-primary)]"
+              className="hud-panel absolute right-3.5 top-3.5 z-10 inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--signal-primary)]"
+              style={supports3DToggle ? { top: 54 } : undefined}
             >
               <RotateCcw className="h-3 w-3" />
               <span>复位 {view.zoom.toFixed(1)}×</span>
             </button>
           )}
 
-          {/* Stage-centered ephemeral toast (never overlaps ConvergenceChart or plot titles!) */}
+          {/* Stage-centered ephemeral toast (tucked cleanly between chart ticks & hero card on mobile) */}
           {toast && (
             <div
               role="status"
               aria-live="polite"
-              className="hud-panel pointer-events-none absolute bottom-[152px] left-1/2 z-30 max-w-[calc(100%-24px)] -translate-x-1/2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] xl:bottom-[92px]"
+              className="hud-panel pointer-events-none absolute bottom-[122px] left-1/2 z-30 max-w-[calc(100%-24px)] -translate-x-1/2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] xl:bottom-[92px]"
             >
               {toast}
             </div>
           )}
 
-          {/* Bottom-left Floating Hero Readout + Live KaTeX Formula */}
-          <div className="hud-panel pointer-events-auto absolute bottom-3 left-3 z-10 flex max-w-[min(365px,calc(100vw-24px))] flex-col gap-1 rounded-xl px-3.5 py-2.5">
+          {/* Oversized Luminous Hero Readout + Live KaTeX Formula */}
+          <div className={`hud-panel pointer-events-auto absolute bottom-3 left-3 z-10 flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 ${zen ? 'max-w-[min(420px,calc(100vw-24px))]' : 'max-w-[min(296px,calc(100vw-24px))] 2xl:max-w-[360px]'}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[11px] font-medium text-[var(--ink-muted)]">{readout.label}</span>
               <div className="flex shrink-0 items-center gap-1">
@@ -687,7 +793,7 @@ export function LabWorkspace({
                   type="button"
                   onClick={handleTogglePlay}
                   aria-label={playing ? '暂停' : '播放'}
-                  className="grid h-6 w-6 place-items-center rounded bg-[var(--signal-primary)] text-[var(--signal-primary-ink)] xl:hidden"
+                  className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--signal-primary)] text-[var(--signal-primary-ink)] xl:hidden"
                 >
                   {playing ? <Pause className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current ml-0.5" />}
                 </button>
@@ -695,7 +801,7 @@ export function LabWorkspace({
                   type="button"
                   onClick={handleCopyHero}
                   aria-label="复制计算结果"
-                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-[var(--ink-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
+                  className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] text-[var(--ink-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
                 >
                   {copiedResult ? <Check className="h-3 w-3 text-[var(--signal-ok)]" /> : <Copy className="h-3 w-3" />}
                   <span>{copiedResult ? '已复制' : '复制'}</span>
@@ -704,9 +810,10 @@ export function LabWorkspace({
             </div>
             <div
               id="primaryValue"
-              className={`mono-num break-all text-[clamp(1.15rem,2vw,1.6rem)] font-bold leading-tight tracking-tight ${
-                model.error ? 'text-[var(--signal-err)]' : 'text-[var(--ink)]'
-              }`}
+              className={`mono-num break-all font-bold leading-tight tracking-tight ${
+                zen ? 'text-[clamp(1.6rem,2.7vw,2.35rem)]' : 'text-[clamp(1.2rem,1.75vw,1.65rem)] 2xl:text-[1.95rem]'
+              } ${model.error ? 'text-[var(--signal-err)]' : 'text-[var(--ink)]'}`}
+              style={!model.error && theme === 'obsidian' ? { textShadow: '0 0 24px rgba(255, 224, 160, 0.30)' } : undefined}
             >
               {readout.value}
             </div>
@@ -716,14 +823,14 @@ export function LabWorkspace({
             <div className="truncate text-[10.5px] text-[var(--ink-muted)]">{readout.sub}</div>
           </div>
 
-          {/* Bottom-center Director Transport Dock */}
-          <div className="hud-panel absolute bottom-4 left-1/2 z-10 hidden -translate-x-1/2 flex-col gap-1.5 rounded-xl px-3 py-2 xl:flex">
-            <div className="flex items-center gap-1">
+          {/* Glowing Orbital Transport & Timeline Dock */}
+          <div className="hud-panel absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 flex-col gap-1.5 rounded-2xl px-2.5 py-2 xl:flex">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 aria-label="首帧"
                 onClick={() => { setPlaying(false); setFrameIndex(0); }}
-                className="grid h-7 w-7 place-items-center rounded text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
               >
                 <SkipBack className="h-3.5 w-3.5" />
               </button>
@@ -731,7 +838,7 @@ export function LabWorkspace({
                 type="button"
                 aria-label="上一帧"
                 onClick={() => { setPlaying(false); setFrameIndex((i) => Math.max(0, i - 1)); }}
-                className="grid h-7 w-7 place-items-center rounded text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -740,7 +847,7 @@ export function LabWorkspace({
                 id="togglePlay"
                 aria-label={playing ? '暂停' : '播放'}
                 onClick={handleTogglePlay}
-                className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--signal-primary)] text-[var(--signal-primary-ink)] hover:brightness-105"
+                className="hero-glow-btn grid h-9 w-9 place-items-center rounded-xl"
               >
                 {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
               </button>
@@ -748,7 +855,7 @@ export function LabWorkspace({
                 type="button"
                 aria-label="下一帧"
                 onClick={() => { setPlaying(false); setFrameIndex((i) => Math.min(model.frameCount - 1, i + 1)); }}
-                className="grid h-7 w-7 place-items-center rounded text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -756,7 +863,7 @@ export function LabWorkspace({
                 type="button"
                 aria-label="直达终态"
                 onClick={() => { setPlaying(false); setFrameIndex(Math.max(0, model.frameCount - 1)); setAnimPhase(1); }}
-                className="grid h-7 w-7 place-items-center rounded text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
               >
                 <SkipForward className="h-3.5 w-3.5" />
               </button>
@@ -764,7 +871,7 @@ export function LabWorkspace({
                 type="button"
                 aria-label="重播"
                 onClick={handleReplay}
-                className="grid h-7 w-7 place-items-center rounded text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -772,7 +879,7 @@ export function LabWorkspace({
                 type="button"
                 aria-label="切换倍速"
                 onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)}
-                className="mono-num ml-1 h-7 rounded border border-[var(--border)] bg-[var(--surface-input)] px-2 text-[11px] font-semibold text-[var(--signal-primary)]"
+                className="mono-num ml-1 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface-input)] px-2 text-[11px] font-semibold text-[var(--signal-primary)]"
               >
                 {speed}×
               </button>
@@ -784,16 +891,13 @@ export function LabWorkspace({
               <input
                 id="timeline"
                 type="range"
-                className="precision-range w-44"
+                className="precision-range w-36 2xl:w-44"
                 min={0}
                 max={Math.max(0, model.frameCount - 1)}
                 step={1}
                 disabled={model.frameCount <= 1 || !!model.error}
                 value={frameIndex}
-                onChange={(e) => {
-                  setPlaying(false);
-                  setFrameIndex(Number(e.target.value));
-                }}
+                onChange={(e) => { setPlaying(false); setFrameIndex(Number(e.target.value)); }}
               />
             </div>
           </div>
@@ -806,17 +910,14 @@ export function LabWorkspace({
                   series={model.convergence}
                   frameIndex={frameIndex}
                   frameCount={model.frameCount}
-                  onSelectFrame={(idx) => {
-                    setPlaying(false);
-                    setFrameIndex(idx);
-                  }}
+                  onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
                   onCollapse={() => setChartOpen(false)}
                 />
               ) : (
                 <button
                   type="button"
                   onClick={() => setChartOpen(true)}
-                  className="hud-panel rounded-lg px-3 py-1.5 text-[11px] font-medium text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  className="hud-panel rounded-xl px-3 py-1.5 text-[11px] font-medium text-[var(--ink-2)] hover:text-[var(--ink)]"
                 >
                   展开收敛误差图
                 </button>
@@ -825,18 +926,18 @@ export function LabWorkspace({
           )}
         </div>
 
-        {/* Collapsible Right Precision Control Dock */}
+        {/* Right Frosted Sapphire Control Dock */}
         <AnimatePresence initial={false}>
           {!zen && controlsOpen && (
             <motion.aside
               initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 340, opacity: 1 }}
+              animate={{ width: 306, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               aria-label="实验参数与步骤日志"
-              className="absolute bottom-0 right-0 top-0 z-20 shrink-0 overflow-hidden border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl lg:static lg:shadow-none"
+              className="hud-panel absolute bottom-2.5 right-2.5 top-2.5 z-30 shrink-0 overflow-hidden rounded-2xl lg:static"
             >
-              <div className="h-full w-[340px]">
+              <div className="h-full w-[306px]">
                 <LabControls
                   labId={labId}
                   params={params}
@@ -845,10 +946,7 @@ export function LabWorkspace({
                   typingHint={typingHint}
                   onUpdate={handleControlUpdate}
                   onReplay={handleReplay}
-                  onSelectFrame={(idx) => {
-                    setPlaying(false);
-                    setFrameIndex(idx);
-                  }}
+                  onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
                 />
               </div>
             </motion.aside>

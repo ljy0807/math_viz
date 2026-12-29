@@ -50,18 +50,18 @@ export interface RenderContext {
 
 export function getSafePlotRegion(w: number, h: number, zen: boolean): PlotRegion {
   const isMobile = w < 640;
-  const top = zen ? 58 : 54;
-  // Reserve generous bottom clearance so hero readout, transport dock & convergence chart NEVER overlap axes/ticks
-  const bottom = isMobile ? 168 : zen ? 132 : 224;
-  const left = Math.max(isMobile ? 44 : 62, Math.round(w * 0.062));
-  const right = Math.max(left + 180, w - (isMobile ? 18 : zen ? 38 : 34));
+  const top = zen ? 56 : 50;
+  // Clean clearance for oversized bottom-left readout, bottom glowing timeline bar & convergence chart
+  const bottom = isMobile ? 168 : zen ? 136 : 226;
+  const left = Math.max(isMobile ? 44 : 58, Math.round(w * 0.068));
+  const right = Math.max(left + 180, w - (isMobile ? 16 : zen ? 34 : 30));
   return {
     left,
     right,
     top,
-    bottom: Math.max(top + 180, h - bottom),
+    bottom: Math.max(top + 170, h - bottom),
     width: Math.max(180, right - left),
-    height: Math.max(180, h - bottom - top)
+    height: Math.max(170, h - bottom - top)
   };
 }
 
@@ -89,27 +89,64 @@ export function applyWorldZoom(
 }
 
 export function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, palette: PaletteColors): void {
-  // Subtle optical studio radial lighting vignette
-  const g = ctx.createRadialGradient(w * 0.44, h * 0.36, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
   if (palette.isPaper) {
+    const g = ctx.createRadialGradient(w * 0.45, h * 0.35, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
     g.addColorStop(0, '#FFFEFA');
-    g.addColorStop(1, '#F2EFE6');
-  } else {
-    g.addColorStop(0, '#0D1322');
-    g.addColorStop(0.55, '#070A12');
-    g.addColorStop(1, '#04060A');
+    g.addColorStop(1, '#F1ECE0');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(17, 24, 39, 0.05)';
+    for (let x = (w % 28) * 0.5; x < w; x += 28) {
+      for (let y = (h % 28) * 0.5; y < h; y += 28) {
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    return;
   }
+
+  // Deep-Space Sapphire nebula radial field
+  const g = ctx.createRadialGradient(w * 0.48, h * 0.38, 24, w * 0.5, h * 0.48, Math.max(w, h) * 0.82);
+  g.addColorStop(0, '#0D2042');
+  g.addColorStop(0.45, '#071228');
+  g.addColorStop(1, '#040814');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
-  // Delicate architectural blueprint dot grid
-  ctx.fillStyle = palette.isPaper ? 'rgba(17, 20, 27, 0.055)' : 'rgba(255, 255, 255, 0.036)';
-  const step = 28;
-  for (let x = (w % step) * 0.5; x < w; x += step) {
-    for (let y = (h % step) * 0.5; y < h; y += step) {
-      ctx.fillRect(x, y, 1, 1);
-    }
+  // Subtle corner aurora tint
+  const gGold = ctx.createRadialGradient(w * 0.86, h * 0.14, 10, w * 0.86, h * 0.14, w * 0.42);
+  gGold.addColorStop(0, 'rgba(92, 225, 255, 0.065)');
+  gGold.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = gGold;
+  ctx.fillRect(0, 0, w, h);
+
+  const gRose = ctx.createRadialGradient(w * 0.14, h * 0.82, 10, w * 0.14, h * 0.82, w * 0.42);
+  gRose.addColorStop(0, 'rgba(122, 86, 224, 0.075)');
+  gRose.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = gRose;
+  ctx.fillRect(0, 0, w, h);
+
+  // Faint astrolabe outer compass ring
+  ctx.save();
+  ctx.strokeStyle = 'rgba(164, 208, 255, 0.05)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(w * 0.5, h * 0.46, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([2, 8]);
+  ctx.beginPath();
+  ctx.arc(w * 0.5, h * 0.46, Math.min(w, h) * 0.34, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Deterministic subtle starfield sparkles
+  for (let i = 0; i < 64; i++) {
+    const sx = ((i * 197.3 + 23) % 1000) / 1000 * w;
+    const sy = ((i * 353.7 + 71) % 1000) / 1000 * h;
+    const sr = i % 11 === 0 ? 1.35 : 0.75;
+    ctx.fillStyle = i % 7 === 0 ? 'rgba(255, 219, 158, 0.28)' : 'rgba(195, 226, 255, 0.22)';
+    ctx.fillRect(sx, sy, sr, sr);
   }
+  ctx.restore();
 }
 
 export function drawGridAndAxes(
@@ -159,7 +196,7 @@ export function drawGridAndAxes(
   ctx.strokeRect(region.left, region.top, region.width, region.height);
 
   ctx.strokeStyle = palette.axisLine;
-  ctx.lineWidth = 1.25;
+  ctx.lineWidth = 1.3;
   if (ymin <= 0 && ymax >= 0) {
     const y0 = Math.round(mapY(0)) + 0.5;
     ctx.beginPath();
@@ -208,7 +245,9 @@ export function drawGridAndAxes(
 }
 
 /**
- * Multi-pass optical-bloom curve rendered directly from C++ WASM linear memory HEAPF64.
+ * 3-pass plasma laser beam curve renderer fed directly by C++ WASM linear memory HEAPF64.
+ * Dark mode: wide soft aura + vibrant mid-halo + crisp luminous core.
+ * Paper mode: crisp archival ink stroke.
  */
 export function drawCurveF64(
   ctx: CanvasRenderingContext2D,
@@ -216,7 +255,7 @@ export function drawCurveF64(
   mapX: (x: number) => number,
   mapY: (y: number) => number,
   color: string,
-  lineWidth = 2.2,
+  lineWidth = 2.4,
   glow = true
 ): void {
   if (!curve || curve.count < 2) return;
@@ -250,15 +289,27 @@ export function drawCurveF64(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   if (glow) {
-    ctx.strokeStyle = withAlpha(color, 0.22);
-    ctx.lineWidth = lineWidth + 5;
+    // Pass 1: wide outer plasma aura
+    ctx.strokeStyle = withAlpha(color, 0.14);
+    ctx.lineWidth = lineWidth + 8.5;
+    tracePath();
+    ctx.stroke();
+    // Pass 2: vibrant mid-halo
+    ctx.strokeStyle = withAlpha(color, 0.34);
+    ctx.lineWidth = lineWidth + 3.2;
+    tracePath();
+    ctx.stroke();
+    // Pass 3: crisp luminous core
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(1.6, lineWidth * 0.85);
+    tracePath();
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
     tracePath();
     ctx.stroke();
   }
-  ctx.strokeStyle = color;
-  ctx.lineWidth = lineWidth;
-  tracePath();
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -273,25 +324,26 @@ export function drawGlowingPoint(
 ): void {
   ctx.save();
   if (!palette.isPaper) {
-    const aura = ctx.createRadialGradient(px, py, 0, px, py, radius * 3.8);
-    aura.addColorStop(0, withAlpha(color, 0.55));
+    const aura = ctx.createRadialGradient(px, py, 0, px, py, radius * 4.8);
+    aura.addColorStop(0, withAlpha(color, 0.72));
+    aura.addColorStop(0.38, withAlpha(color, 0.24));
     aura.addColorStop(1, withAlpha(color, 0));
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(px, py, radius * 3.8, 0, Math.PI * 2);
+    ctx.arc(px, py, radius * 4.8, 0, Math.PI * 2);
     ctx.fill();
   }
   if (pulsePhase !== undefined) {
-    const ringT = (pulsePhase % 1.8) / 1.8;
-    ctx.strokeStyle = withAlpha(color, (1 - ringT) * 0.72);
+    const ringT = (pulsePhase % 2.0) / 2.0;
+    ctx.strokeStyle = withAlpha(color, (1 - ringT) * 0.82);
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(px, py, radius + ringT * 18, 0, Math.PI * 2);
+    ctx.arc(px, py, radius + ringT * 24, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.fillStyle = color;
-  ctx.strokeStyle = palette.surface;
-  ctx.lineWidth = 2;
+  ctx.fillStyle = palette.isPaper ? color : '#FFFDF5';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = palette.isPaper ? 2 : 2.5;
   ctx.beginPath();
   ctx.arc(px, py, radius, 0, Math.PI * 2);
   ctx.fill();
@@ -309,13 +361,13 @@ export function drawDragHandle(
   active: boolean
 ): void {
   ctx.save();
-  const r = active ? 8 : 6.5;
-  ctx.fillStyle = withAlpha(color, active ? 0.34 : 0.16);
+  const r = active ? 8.5 : 6.5;
+  ctx.fillStyle = withAlpha(color, active ? 0.42 : 0.2);
   ctx.beginPath();
-  ctx.arc(px, py, r + 6, 0, Math.PI * 2);
+  ctx.arc(px, py, r + 7, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = palette.surface;
+  ctx.fillStyle = palette.isPaper ? '#FFFFFF' : '#08152C';
   ctx.strokeStyle = color;
   ctx.lineWidth = active ? 2.6 : 2;
   ctx.beginPath();
@@ -325,19 +377,19 @@ export function drawDragHandle(
 
   ctx.font = '600 10px "JetBrains Mono", monospace';
   const tw = ctx.measureText(label).width;
-  const bx = px - tw * 0.5 - 5;
-  const by = py - r - 24;
-  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.92)' : 'rgba(9,12,19,0.88)';
-  ctx.strokeStyle = withAlpha(color, 0.55);
+  const bx = px - tw * 0.5 - 6;
+  const by = py - r - 25;
+  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.94)' : 'rgba(6,15,32,0.90)';
+  ctx.strokeStyle = withAlpha(color, 0.68);
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.roundRect(bx, by, tw + 10, 17, 4);
+  ctx.roundRect(bx, by, tw + 12, 18, 5);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, px, by + 8.5);
+  ctx.fillText(label, px, by + 9);
   ctx.restore();
 }
 
@@ -353,7 +405,7 @@ export function drawCrosshair(
     return;
   }
   ctx.save();
-  ctx.strokeStyle = withAlpha(palette.ink2, 0.36);
+  ctx.strokeStyle = withAlpha(palette.curve, 0.34);
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
@@ -368,7 +420,7 @@ export function drawCrosshair(
   const tw = ctx.measureText(readoutText).width;
   const bx = Math.min(region.right - tw - 16, Math.max(region.left + 8, hover.px + 12));
   const by = Math.max(region.top + 8, hover.py - 30);
-  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.94)' : 'rgba(11,15,23,0.92)';
+  ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.94)' : 'rgba(7,16,34,0.92)';
   ctx.strokeStyle = palette.gridMajor;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -407,14 +459,20 @@ export function drawErrorStage(rc: RenderContext, message: string): void {
   const cy = (h - 140) * 0.5;
 
   ctx.save();
-  ctx.strokeStyle = withAlpha(palette.err, 0.5);
-  ctx.lineWidth = 1.6;
+  const aura = ctx.createRadialGradient(cx, cy, 10, cx, cy, 90);
+  aura.addColorStop(0, withAlpha(palette.err, 0.25));
+  aura.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath(); ctx.arc(cx, cy, 90, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = withAlpha(palette.err, 0.65);
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(cx, cy, 44, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = withAlpha(palette.err, 0.22);
+  ctx.strokeStyle = withAlpha(palette.err, 0.28);
   ctx.beginPath();
-  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 64, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = palette.err;
@@ -425,10 +483,10 @@ export function drawErrorStage(rc: RenderContext, message: string): void {
 
   ctx.fillStyle = palette.ink;
   ctx.font = '700 16px "Manrope", sans-serif';
-  ctx.fillText('C++ 原生边界护栏已拦截', cx, cy + 84);
+  ctx.fillText('C++ 原生边界护栏已拦截', cx, cy + 86);
 
   ctx.fillStyle = palette.ink2;
   ctx.font = '500 12.5px "Manrope", sans-serif';
-  ctx.fillText(message.slice(0, 96), cx, cy + 112);
+  ctx.fillText(message.slice(0, 96), cx, cy + 114);
   ctx.restore();
 }

@@ -57,43 +57,27 @@ export function drawLinear2D(
         if (Math.abs(b) < 1e-15) {
           if (Math.abs(a) > 1e-15) {
             const px = mapX(d / a);
-            ctx.moveTo(px, region.top);
-            ctx.lineTo(px, region.bottom);
+            ctx.moveTo(px, region.top); ctx.lineTo(px, region.bottom);
           }
         } else {
-          const y1 = (d - a * world.xmin) / b;
-          const y2 = (d - a * world.xmax) / b;
-          ctx.moveTo(mapX(world.xmin), mapY(y1));
-          ctx.lineTo(mapX(world.xmax), mapY(y2));
+          ctx.moveTo(mapX(world.xmin), mapY((d - a * world.xmin) / b));
+          ctx.lineTo(mapX(world.xmax), mapY((d - a * world.xmax) / b));
         }
       };
       if (!palette.isPaper) {
-        ctx.strokeStyle = withAlpha(colors[i], 0.28);
-        ctx.lineWidth = 7;
-        drawEqLine();
-        ctx.stroke();
+        ctx.strokeStyle = withAlpha(colors[i], 0.30); ctx.lineWidth = 8; drawEqLine(); ctx.stroke();
       }
-      ctx.strokeStyle = colors[i];
-      ctx.lineWidth = 2.4;
-      drawEqLine();
-      ctx.stroke();
+      ctx.strokeStyle = colors[i]; ctx.lineWidth = 2.5; drawEqLine(); ctx.stroke();
     }
 
-    drawGlowingPoint(ctx, mapX(sx), mapY(sy), palette.ok, 5.4, palette, clockSec);
+    drawGlowingPoint(ctx, mapX(sx), mapY(sy), palette.ok, 5.8, palette, clockSec);
     ctx.restore();
 
-    drawStageBadgeText(
-      ctx,
-      `交点解 x* = (${formatNum(sx, 7)}, ${formatNum(sy, 7)})  相对残差 ${formatNum(res.relativeResidual, 2)}`,
-      region.left,
-      region.top - 22,
-      palette.ok
-    );
+    drawStageBadgeText(ctx, `交点解 x* = (${formatNum(sx, 7)}, ${formatNum(sy, 7)})  相对残差 ${formatNum(res.relativeResidual, 2)}`, region.left, region.top - 22, palette.ok);
     if (hover) drawCrosshair(ctx, region, hover, palette, `x₁=${formatNum(invX(hover.px), 4)}  x₂=${formatNum(invY(hover.py), 4)}`);
     return;
   }
 
-  // Augmented matrix heatmap & elimination stepper with glowing curved row-operation transfer arc!
   const n = res.n;
   const cols = n + 1;
   const area = getSafePlotRegion(w, h, rc.zen);
@@ -132,14 +116,14 @@ export function drawLinear2D(
 
         const intensity = val !== null && Number.isFinite(val) ? clamp(Math.abs(val) / maxMag, 0, 1) : 0;
         ctx.fillStyle = isPivot
-          ? withAlpha(palette.primary, 0.30)
+          ? withAlpha(palette.primary, 0.34)
           : isTargetRow
-            ? withAlpha(palette.curve, 0.18)
-            : withAlpha(palette.ink, 0.025 + intensity * 0.075);
+            ? withAlpha(palette.curve, 0.22)
+            : withAlpha(palette.curve, 0.03 + intensity * 0.08);
         ctx.beginPath();
-        ctx.roundRect(x + 2, y + 2, cellW - 4, cellH - 4, 6);
+        ctx.roundRect(x + 2, y + 2, cellW - 4, cellH - 4, 7);
         ctx.fill();
-        ctx.strokeStyle = isPivot ? palette.primary : isTargetRow ? withAlpha(palette.curve, 0.72) : palette.gridMajor;
+        ctx.strokeStyle = isPivot ? palette.primary : isTargetRow ? withAlpha(palette.curve, 0.8) : palette.gridMajor;
         ctx.lineWidth = isPivot ? 2 : 1;
         ctx.stroke();
 
@@ -151,22 +135,18 @@ export function drawLinear2D(
       }
     }
 
-    // Glowing curved arc connecting pivotRow -> targetRow on eliminate/swap
     if ((step.phase === 'eliminate' || step.phase === 'swap') && step.pivotRow >= 0 && step.targetRow >= 0 && step.pivotRow !== step.targetRow) {
       const py1 = gy + step.pivotRow * cellH + cellH * 0.5;
       const py2 = gy + step.targetRow * cellH + cellH * 0.5;
       const arcX = gx - 10;
-      const arcW = Math.min(46, Math.abs(py2 - py1) * 0.45 + 18);
+      const arcW = Math.min(48, Math.abs(py2 - py1) * 0.45 + 18);
       ctx.strokeStyle = step.phase === 'swap' ? palette.primary : palette.curve;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(arcX, py1);
       ctx.bezierCurveTo(arcX - arcW, py1, arcX - arcW, py2, arcX, py2);
       ctx.stroke();
-      ctx.fillStyle = step.phase === 'swap' ? palette.primary : palette.curve;
-      ctx.beginPath();
-      ctx.arc(arcX, py2, 3.5, 0, TAU);
-      ctx.fill();
+      drawGlowingPoint(ctx, arcX, py2, step.phase === 'swap' ? palette.primary : palette.curve, 3.8, palette);
     }
 
     ctx.strokeStyle = palette.axisLine;
@@ -187,8 +167,7 @@ export function drawLinear2D(
       ctx.font = '500 11px "JetBrains Mono", monospace';
       ctx.fillStyle = palette.ok;
       ctx.textAlign = 'center';
-      const txt = step.partialX.map((v, idx) => `x${idx + 1}=${v === null ? '?' : formatNum(v, 5)}`).join('   ');
-      ctx.fillText(txt, gx + gridW * 0.5, sy);
+      ctx.fillText(step.partialX.map((v, idx) => `x${idx + 1}=${v === null ? '?' : formatNum(v, 5)}`).join('   '), gx + gridW * 0.5, sy);
     }
     ctx.restore();
   }
@@ -220,10 +199,7 @@ export function drawQuadratic(
         ymax = Math.max(ymax, y);
       }
     }
-    if (ymax - ymin < 1e-6) {
-      ymax += 2;
-      ymin -= 2;
-    }
+    if (ymax - ymin < 1e-6) { ymax += 2; ymin -= 2; }
     const padY = (ymax - ymin) * 0.14;
     const world = applyWorldZoom(data.xmin, data.xmax, ymin - padY, ymax + padY, view, pRegion);
     const { mapX, mapY, invX, invY } = drawGridAndAxes(ctx, pRegion, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', 'y');
@@ -235,18 +211,14 @@ export function drawQuadratic(
 
     drawCurveF64(ctx, curve, mapX, mapY, palette.curve, 2.5, !palette.isPaper);
 
-    // Axis of symmetry & draggable vertex handle (adjusts b and c LIVE!)
     if (res.vertexFinite && res.vertexX !== null && res.vertexY !== null) {
       const vx = mapX(res.vertexX);
       const vy = mapY(res.vertexY);
       ctx.strokeStyle = withAlpha(palette.inkMuted, 0.48);
       ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(vx, pRegion.top);
-      ctx.lineTo(vx, pRegion.bottom);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(vx, pRegion.top); ctx.lineTo(vx, pRegion.bottom); ctx.stroke();
       ctx.setLineDash([]);
-      drawGlowingPoint(ctx, vx, vy, palette.primary, 5, palette);
+      drawGlowingPoint(ctx, vx, vy, palette.primary, 5.2, palette);
 
       if (rc.handles && onDrag && Math.abs(res.a) <= 1e4) {
         rc.handles.push({
@@ -260,9 +232,7 @@ export function drawQuadratic(
             const nh = invX(px);
             const nk = invY(py);
             if (Number.isFinite(nh) && Number.isFinite(nk)) {
-              const nb = -2 * res.a * nh;
-              const nc = res.a * nh * nh + nk;
-              onDrag({ b: String(Number(nb.toFixed(2))), c: String(Number(nc.toFixed(2))) });
+              onDrag({ b: String(Number((-2 * res.a * nh).toFixed(2))), c: String(Number((res.a * nh * nh + nk).toFixed(2))) });
             }
           }
         });
@@ -272,9 +242,7 @@ export function drawQuadratic(
 
     if (res.kind !== 0) {
       const y0 = mapY(0);
-      [res.re1, res.re2].forEach((rx) => {
-        drawGlowingPoint(ctx, mapX(rx), y0, palette.ok, 5.2, palette, clockSec);
-      });
+      [res.re1, res.re2].forEach((rx) => drawGlowingPoint(ctx, mapX(rx), y0, palette.ok, 5.4, palette, clockSec));
     }
     ctx.restore();
     drawStageBadgeText(ctx, '实函数抛物线 y = ax² + bx + c（拖动顶点实时变根）', pRegion.left, pRegion.top - 22, palette.curve);
@@ -283,7 +251,7 @@ export function drawQuadratic(
     }
   }
 
-  // Right: Polar-augmented Complex Plane ℂ
+  // Celestial Complex Plane ℂ Astrolabe
   if (data.viewMode === 'complex' || dual || !data.canPlotParabola) {
     const cRegion = dual
       ? { ...region, left: Math.round(w * 0.5 + 18), width: region.right - Math.round(w * 0.5 + 18) }
@@ -298,20 +266,45 @@ export function drawQuadratic(
     ctx.rect(cRegion.left, cRegion.top, cRegion.width, cRegion.height);
     ctx.clip();
 
-    // Polar modulus circle passing through |x₁|
+    // Concentric astrolabe reference rings + radial compass ticks
+    const maxR = Math.min(cRegion.width, cRegion.height) * 0.44;
+    for (let k = 1; k <= 3; k++) {
+      ctx.strokeStyle = withAlpha(palette.curve, 0.10);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(ox, oy, maxR * (k / 3), 0, TAU); ctx.stroke();
+    }
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * TAU) / 12;
+      ctx.strokeStyle = withAlpha(palette.ink, 0.08);
+      ctx.beginPath();
+      ctx.moveTo(ox + Math.cos(ang) * maxR * 0.92, oy + Math.sin(ang) * maxR * 0.92);
+      ctx.lineTo(ox + Math.cos(ang) * maxR, oy + Math.sin(ang) * maxR);
+      ctx.stroke();
+    }
+
+    // Glowing modulus circle passing through |x₁|
     const modPx = Math.hypot(mapX(res.re1) - ox, mapY(res.im1) - oy);
     if (modPx > 4 && modPx < cRegion.width * 1.5) {
-      ctx.strokeStyle = withAlpha(palette.primary, 0.2);
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([3, 5]);
-      ctx.beginPath();
-      ctx.arc(ox, oy, modPx, 0, TAU);
-      ctx.stroke();
+      ctx.strokeStyle = withAlpha(palette.primary, 0.34);
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.arc(ox, oy, modPx, 0, TAU); ctx.stroke();
       ctx.setLineDash([]);
     }
 
+    // Phase sector arc between Re axis and x₁
+    if (res.kind === 0 && modPx > 14) {
+      const ang1 = Math.atan2(mapY(res.im1) - oy, mapX(res.re1) - ox);
+      ctx.fillStyle = withAlpha(palette.primary, 0.10);
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.arc(ox, oy, Math.min(46, modPx * 0.55), 0, ang1, ang1 < 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     if (res.kind === 0) {
-      ctx.strokeStyle = withAlpha(palette.race, 0.55);
+      ctx.strokeStyle = withAlpha(palette.race, 0.65);
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(mapX(res.re1), mapY(res.im1));
@@ -320,26 +313,20 @@ export function drawQuadratic(
       ctx.setLineDash([]);
     }
 
-    const roots = [
-      { re: res.re1, im: res.im1, c: palette.primary },
-      { re: res.re2, im: res.im2, c: palette.ok }
-    ];
-    roots.forEach((rt, i) => {
+    [{ re: res.re1, im: res.im1, c: palette.primary }, { re: res.re2, im: res.im2, c: palette.ok }].forEach((rt, i) => {
       if (i === 1 && res.kind === 1) return;
       const px = mapX(rt.re);
       const py = mapY(rt.im);
       if (!palette.isPaper) {
-        ctx.strokeStyle = withAlpha(rt.c, 0.25);
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = withAlpha(rt.c, 0.28); ctx.lineWidth = 7;
         ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
       }
-      ctx.strokeStyle = withAlpha(rt.c, 0.85);
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = withAlpha(rt.c, 0.92); ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
-      drawGlowingPoint(ctx, px, py, rt.c, 5.4, palette, clockSec);
+      drawGlowingPoint(ctx, px, py, rt.c, 5.6, palette, clockSec);
     });
     ctx.restore();
-    drawStageBadgeText(ctx, '复平面 ℂ 共轭根向量与模圆', cRegion.left, cRegion.top - 22, palette.primary);
+    drawStageBadgeText(ctx, '复平面 ℂ 星盘与共轭根向量', cRegion.left, cRegion.top - 22, palette.primary);
   }
 }
 
@@ -364,7 +351,7 @@ export function drawMatrix2D(
       const b = tb * t;
       const c = tc * t;
       const d = 1 + (td - 1) * t;
-      const maxAbs = Math.max(3.5, Math.abs(ta) + Math.abs(tb), Math.abs(tc) + Math.abs(td));
+      const maxAbs = Math.max(4, Math.abs(ta) + Math.abs(tb), Math.abs(tc) + Math.abs(td));
       const world = applyWorldZoom(-maxAbs, maxAbs, -maxAbs, maxAbs, view, region);
       const { mapX, mapY, invX, invY } = drawGridAndAxes(ctx, region, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', 'y');
       const tx = (x: number, y: number) => mapX(a * x + b * y);
@@ -375,32 +362,34 @@ export function drawMatrix2D(
       ctx.rect(region.left, region.top, region.width, region.height);
       ctx.clip();
 
-      const range = Math.ceil(maxAbs);
-      ctx.strokeStyle = withAlpha(palette.curve, palette.isPaper ? 0.25 : 0.28);
-      ctx.lineWidth = 1.1;
+      // Cosmic emerald edge-to-edge warped space-time lattice
+      const range = Math.ceil(maxAbs) + 4;
+      const latCol = palette.isPaper ? palette.curve : palette.ok;
+      if (!palette.isPaper) {
+        ctx.strokeStyle = withAlpha(latCol, 0.14);
+        ctx.lineWidth = 4;
+        for (let k = -range; k <= range; k++) {
+          ctx.beginPath(); ctx.moveTo(tx(k, -range), ty(k, -range)); ctx.lineTo(tx(k, range), ty(k, range)); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(tx(-range, k), ty(-range, k)); ctx.lineTo(tx(range, k), ty(range, k)); ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = withAlpha(latCol, palette.isPaper ? 0.30 : 0.48);
+      ctx.lineWidth = 1.25;
       for (let k = -range; k <= range; k++) {
-        ctx.beginPath();
-        ctx.moveTo(tx(k, -range), ty(k, -range));
-        ctx.lineTo(tx(k, range), ty(k, range));
-        ctx.moveTo(tx(-range, k), ty(-range, k));
-        ctx.lineTo(tx(range, k), ty(range, k));
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tx(k, -range), ty(k, -range)); ctx.lineTo(tx(k, range), ty(k, range)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tx(-range, k), ty(-range, k)); ctx.lineTo(tx(range, k), ty(range, k)); ctx.stroke();
       }
 
+      // Luminous determinant parallelogram
       const detSign = res.hasDeterminant && res.determinant !== null && res.determinant < 0 ? palette.race : palette.primary;
-      ctx.fillStyle = withAlpha(detSign, palette.isPaper ? 0.16 : 0.22);
-      ctx.strokeStyle = withAlpha(detSign, 0.85);
-      ctx.lineWidth = 1.6;
+      ctx.fillStyle = withAlpha(detSign, palette.isPaper ? 0.18 : 0.25);
+      ctx.strokeStyle = withAlpha(detSign, 0.92);
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.moveTo(tx(0, 0), ty(0, 0));
-      ctx.lineTo(tx(1, 0), ty(1, 0));
-      ctx.lineTo(tx(1, 1), ty(1, 1));
-      ctx.lineTo(tx(0, 1), ty(0, 1));
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      ctx.moveTo(tx(0, 0), ty(0, 0)); ctx.lineTo(tx(1, 0), ty(1, 0));
+      ctx.lineTo(tx(1, 1), ty(1, 1)); ctx.lineTo(tx(0, 1), ty(0, 1));
+      ctx.closePath(); ctx.fill(); ctx.stroke();
 
-      // Centered determinant area label
       const midX = (tx(0, 0) + tx(1, 1)) * 0.5;
       const midY = (ty(0, 0) + ty(1, 1)) * 0.5;
       if (res.hasDeterminant) {
@@ -411,46 +400,35 @@ export function drawMatrix2D(
         ctx.fillText(`det=${formatNum(res.determinant, 4)}`, midX, midY);
       }
 
+      // Blazing basis laser swords e₁, e₂
       const ox = tx(0, 0);
       const oy = ty(0, 0);
       const drawVec = (vx: number, vy: number, color: string, lbl: string) => {
         const px = tx(vx, vy);
         const py = ty(vx, vy);
         if (!palette.isPaper) {
-          ctx.strokeStyle = withAlpha(color, 0.28);
-          ctx.lineWidth = 7;
+          ctx.strokeStyle = withAlpha(color, 0.34); ctx.lineWidth = 9;
           ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
         }
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2.8;
+        ctx.strokeStyle = color; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
-        drawGlowingPoint(ctx, px, py, color, 4.8, palette);
-        ctx.font = '600 11px "JetBrains Mono", monospace';
+        drawGlowingPoint(ctx, px, py, color, 5.2, palette);
+        ctx.font = '700 11.5px "JetBrains Mono", monospace';
         ctx.fillStyle = color;
-        ctx.fillText(lbl, px + 10, py - 10);
+        ctx.fillText(lbl, px + 11, py - 11);
       };
       drawVec(1, 0, palette.primary, 'e₁');
       drawVec(0, 1, palette.race, 'e₂');
       ctx.restore();
 
       if (rc.handles && onDragBasis && (data.op === 'transpose' || data.op === 'power' || data.op === 'multiply')) {
-        const e1x = tx(1, 0), e1y = ty(1, 0);
-        const e2x = tx(0, 1), e2y = ty(0, 1);
         rc.handles.push({
-          id: 'mat-e1',
-          px: e1x,
-          py: e1y,
-          radius: 16,
-          cursor: 'move',
+          id: 'mat-e1', px: tx(1, 0), py: ty(1, 0), radius: 16, cursor: 'move',
           label: `e₁(${formatNum(ta, 2)},${formatNum(tc, 2)})`,
           onDrag: (px, py) => onDragBasis(0, Math.round(invX(px)), Math.round(invY(py)))
         });
         rc.handles.push({
-          id: 'mat-e2',
-          px: e2x,
-          py: e2y,
-          radius: 16,
-          cursor: 'move',
+          id: 'mat-e2', px: tx(0, 1), py: ty(0, 1), radius: 16, cursor: 'move',
           label: `e₂(${formatNum(tb, 2)},${formatNum(td, 2)})`,
           onDrag: (px, py) => onDragBasis(1, Math.round(invX(px)), Math.round(invY(py)))
         });
@@ -458,10 +436,10 @@ export function drawMatrix2D(
 
       drawStageBadgeText(
         ctx,
-        `线性变换 I → M (t=${t.toFixed(2)})  det = ${res.hasDeterminant ? formatNum(res.determinant, 5) : '—'}  tr = ${res.trace ?? '—'}`,
+        `时空晶格变换 I → M (t=${t.toFixed(2)})  det = ${res.hasDeterminant ? formatNum(res.determinant, 5) : '—'}  tr = ${res.trace ?? '—'}`,
         region.left,
         region.top - 22,
-        palette.primary
+        palette.ok
       );
       return;
     }
@@ -488,23 +466,18 @@ export function drawMatrix2D(
       const x = gx + j * cellW;
       const y = gy + i * cellH;
       const active = step.row === i && step.col === j;
-      ctx.fillStyle = active ? withAlpha(palette.primary, 0.28) : palette.surface;
+      ctx.fillStyle = active ? withAlpha(palette.primary, 0.30) : palette.surface;
       ctx.strokeStyle = active ? palette.primary : palette.gridMajor;
       ctx.lineWidth = active ? 2 : 1;
-      ctx.beginPath();
-      ctx.roundRect(x + 2, y + 2, cellW - 4, cellH - 4, 6);
-      ctx.fill();
-      ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(x + 2, y + 2, cellW - 4, cellH - 4, 7); ctx.fill(); ctx.stroke();
 
       ctx.fillStyle = palette.ink;
       ctx.font = `500 ${val.length > 10 ? 10 : 12.5}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const shown = val.length > 15 ? val.slice(0, 14) + '…' : val;
-      ctx.fillText(shown, x + cellW * 0.5, y + cellH * 0.5);
+      ctx.fillText(val.length > 15 ? val.slice(0, 14) + '…' : val, x + cellW * 0.5, y + cellH * 0.5);
     }
   }
-
   if (step.terms && step.terms.length > 0) {
     const ty = gy + gridH + 28;
     ctx.font = '500 11.5px "JetBrains Mono", monospace';
@@ -515,6 +488,11 @@ export function drawMatrix2D(
     ctx.fillText(expr.length > maxLen ? expr.slice(0, maxLen) + '…' : expr, w * 0.5, ty);
   }
   ctx.restore();
+}
+
+function evalCubicBezier(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const m = 1 - t;
+  return m * m * m * p0 + 3 * m * m * t * p1 + 3 * m * t * t * p2 + t * t * t * p3;
 }
 
 export function drawBase(rc: RenderContext, res: RadixBatchResponse): void {
@@ -542,45 +520,54 @@ export function drawBase(rc: RenderContext, res: RadixBatchResponse): void {
   const maxRows = Math.max(1, Math.max(visibleDec, visibleEnc));
   const rowH = Math.min(36, Math.max(24, (area.height - 110) / maxRows));
   const startY = area.top + 38;
+  const beadT = (clockSec * 0.85) % 1;
 
   ctx.save();
-  // Glowing Bezier energy conduits from decode nodes -> central decimal core -> encode nodes
+  // Glowing Bezier conduits + travelling photon beads!
   for (let i = 0; i < visibleDec; i++) {
     const y = startY + 26 + i * rowH + (rowH - 6) * 0.5;
     const active = i === frameIndex;
     const done = i <= frameIndex;
-    ctx.strokeStyle = active ? palette.primary : done ? withAlpha(palette.primary, 0.34) : withAlpha(palette.gridMajor, 0.45);
-    ctx.lineWidth = active ? 2.2 : 1.1;
+    ctx.strokeStyle = active ? palette.primary : done ? withAlpha(palette.primary, 0.38) : withAlpha(palette.gridMajor, 0.45);
+    ctx.lineWidth = active ? 2.4 : 1.1;
     ctx.beginPath();
     ctx.moveTo(lx + colW, y);
     ctx.bezierCurveTo(lx + colW + 46, y, midX - 46, midY, midX, midY);
     ctx.stroke();
+    if (active || (done && i % 2 === 0)) {
+      const bx = evalCubicBezier(lx + colW, lx + colW + 46, midX - 46, midX, (beadT + i * 0.2) % 1);
+      const by = evalCubicBezier(y, y, midY, midY, (beadT + i * 0.2) % 1);
+      drawGlowingPoint(ctx, bx, by, palette.primary, active ? 3.8 : 2.6, palette);
+    }
   }
   const encIdx = frameIndex - decLen;
   for (let i = 0; i < visibleEnc; i++) {
     const y = startY + 26 + i * rowH + (rowH - 6) * 0.5;
     const active = i === encIdx;
     const done = i <= encIdx;
-    ctx.strokeStyle = active ? palette.curve : done ? withAlpha(palette.ok, 0.4) : withAlpha(palette.gridMajor, 0.45);
-    ctx.lineWidth = active ? 2.2 : 1.1;
+    ctx.strokeStyle = active ? palette.curve : done ? withAlpha(palette.ok, 0.44) : withAlpha(palette.gridMajor, 0.45);
+    ctx.lineWidth = active ? 2.4 : 1.1;
     ctx.beginPath();
     ctx.moveTo(midX, midY);
     ctx.bezierCurveTo(midX + 46, midY, rx - 46, y, rx, y);
     ctx.stroke();
+    if (active || (done && i % 2 === 0)) {
+      const bx = evalCubicBezier(midX, midX + 46, rx - 46, rx, (beadT + i * 0.17) % 1);
+      const by = evalCubicBezier(midY, midY, y, y, (beadT + i * 0.17) % 1);
+      drawGlowingPoint(ctx, bx, by, active ? palette.curve : palette.ok, active ? 3.8 : 2.6, palette);
+    }
   }
 
-  // Central Decimal Accumulator Core
-  drawGlowingPoint(ctx, midX, midY, palette.ok, 30, palette, clockSec);
-  ctx.fillStyle = palette.isPaper ? '#fff' : '#05080f';
+  // Radiant Central Decimal Accumulator Reactor
+  drawGlowingPoint(ctx, midX, midY, palette.ok, 32, palette, clockSec);
+  ctx.fillStyle = palette.isPaper ? '#fff' : '#041018';
   ctx.font = '700 10.5px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('BASE 10', midX, midY - 7);
-  const dPreview = res.decimalValue.length > 9 ? res.decimalValue.slice(0, 8) + '…' : res.decimalValue;
   ctx.font = '600 10px "JetBrains Mono", monospace';
-  ctx.fillText(dPreview, midX, midY + 8);
+  ctx.fillText(res.decimalValue.length > 9 ? res.decimalValue.slice(0, 8) + '…' : res.decimalValue, midX, midY + 8);
 
-  // Left: Weighted positional expansion nodes
   ctx.font = '600 12px "Manrope", sans-serif';
   ctx.fillStyle = inDecode ? palette.primary : palette.ink2;
   ctx.textAlign = 'left';
@@ -592,20 +579,16 @@ export function drawBase(rc: RenderContext, res: RadixBatchResponse): void {
     const y = startY + 26 + i * rowH;
     const active = i === frameIndex;
     const done = i <= frameIndex;
-    ctx.fillStyle = active ? withAlpha(palette.primary, 0.24) : done ? withAlpha(palette.primary, 0.08) : palette.surface;
+    ctx.fillStyle = active ? withAlpha(palette.primary, 0.24) : done ? withAlpha(palette.primary, 0.09) : palette.surface;
     ctx.strokeStyle = active ? palette.primary : palette.gridMajor;
     ctx.lineWidth = active ? 1.8 : 1;
-    ctx.beginPath();
-    ctx.roundRect(lx, y, colW, rowH - 6, 6);
-    ctx.fill();
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(lx, y, colW, rowH - 6, 7); ctx.fill(); ctx.stroke();
     ctx.font = '500 10.5px "JetBrains Mono", monospace';
     ctx.fillStyle = done ? palette.ink : palette.inkMuted;
     ctx.textBaseline = 'middle';
     ctx.fillText(`'${d.digit}' (${d.digitValue}) · ${res.inBase}^${d.power}  →  ${d.runningDec}`, lx + 10, y + (rowH - 6) * 0.5);
   }
 
-  // Right: Division-by-radix remainder cascade
   ctx.font = '600 12px "Manrope", sans-serif';
   ctx.fillStyle = !inDecode ? palette.curve : palette.ink2;
   ctx.textBaseline = 'alphabetic';
@@ -619,26 +602,19 @@ export function drawBase(rc: RenderContext, res: RadixBatchResponse): void {
     ctx.fillStyle = active ? withAlpha(palette.curve, 0.24) : done ? withAlpha(palette.ok, 0.1) : palette.surface;
     ctx.strokeStyle = active ? palette.curve : palette.gridMajor;
     ctx.lineWidth = active ? 1.8 : 1;
-    ctx.beginPath();
-    ctx.roundRect(rx, y, colW, rowH - 6, 6);
-    ctx.fill();
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(rx, y, colW, rowH - 6, 7); ctx.fill(); ctx.stroke();
     ctx.font = '500 10.5px "JetBrains Mono", monospace';
     ctx.fillStyle = done ? palette.ink : palette.inkMuted;
     ctx.textBaseline = 'middle';
     ctx.fillText(`${e.dividend} ÷ ${e.base} = ${e.quotient} … 余 ${e.remainder} ('${e.digit}')`, rx + 10, y + (rowH - 6) * 0.5);
   }
 
-  // Bottom output register tape
   const by = area.bottom - 30;
   ctx.fillStyle = palette.surface;
-  ctx.strokeStyle = withAlpha(palette.ok, 0.55);
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = withAlpha(palette.ok, 0.6);
+  ctx.lineWidth = 1.5;
   const regW = Math.min(540, area.width * 0.8);
-  ctx.beginPath();
-  ctx.roundRect(midX - regW * 0.5, by - 18, regW, 36, 8);
-  ctx.fill();
-  ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(midX - regW * 0.5, by - 18, regW, 36, 9); ctx.fill(); ctx.stroke();
   ctx.font = '600 14.5px "JetBrains Mono", monospace';
   ctx.fillStyle = palette.ok;
   ctx.textAlign = 'center';
@@ -658,16 +634,9 @@ export function drawHighPrecision(
   const activeStep = data.steps[Math.min(frameIndex, data.steps.length - 1)];
   const fmtLong = (s: string) => (s.length > 42 ? s.slice(0, 22) + ' … ' + s.slice(-15) : s);
 
-  drawStageBadgeText(
-    ctx,
-    `Shunting-Yard 双栈归约引擎 · 步 ${activeStep.step}/${res.totalSteps}  (${res.digits} 位无损十进制整数)`,
-    area.left,
-    area.top - 22,
-    palette.primary
-  );
+  drawStageBadgeText(ctx, `Shunting-Yard 双栈归约引擎 · 步 ${activeStep.step}/${res.totalSteps}  (${res.digits} 位无损十进制整数)`, area.left, area.top - 22, palette.primary);
 
   ctx.save();
-  // Animated Dual-Stack Forge layout (desktop) / compact card (narrow)
   const wide = area.width >= 560;
   const forgeW = Math.min(440, wide ? area.width * 0.52 : area.width - 16);
   const towerW = wide ? Math.min(138, (area.width - forgeW - 56) * 0.5) : 0;
@@ -675,46 +644,36 @@ export function drawHighPrecision(
   const cy = area.top + 16;
   const cardH = 148;
 
-  // Left tower: Value Stack blocks
   if (wide && towerW > 70) {
     const tx = cx - towerW - 18;
     ctx.font = '600 10.5px "Manrope", sans-serif';
     ctx.fillStyle = palette.curve;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`值栈 (${activeStep.valueStackSize})`, tx + towerW * 0.5, cy);
     const vCount = Math.min(activeStep.valueStackSize, 5);
     for (let i = 0; i < vCount; i++) {
       const by = cy + cardH - (i + 1) * 23;
-      ctx.fillStyle = withAlpha(palette.curve, 0.14 + (i / Math.max(1, vCount)) * 0.16);
-      ctx.strokeStyle = withAlpha(palette.curve, 0.72);
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.roundRect(tx, by, towerW, 19, 5);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillStyle = withAlpha(palette.curve, 0.16 + (i / Math.max(1, vCount)) * 0.16);
+      ctx.strokeStyle = withAlpha(palette.curve, 0.78);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(tx, by, towerW, 19, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = palette.ink;
       ctx.font = '500 9.5px "JetBrains Mono", monospace';
       ctx.textBaseline = 'middle';
       ctx.fillText(i === vCount - 1 ? fmtLong(activeStep.result).slice(0, 14) : `slot #${i + 1}`, tx + towerW * 0.5, by + 9.5);
     }
 
-    // Right tower: Operator Stack blocks
     const ox = cx + forgeW + 18;
     ctx.font = '600 10.5px "Manrope", sans-serif';
     ctx.fillStyle = palette.primary;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`符号栈 (${activeStep.opStackSize})`, ox + towerW * 0.5, cy);
     const oCount = Math.min(activeStep.opStackSize, 5);
     for (let i = 0; i < oCount; i++) {
       const by = cy + cardH - (i + 1) * 23;
-      ctx.fillStyle = withAlpha(palette.primary, 0.16 + (i / Math.max(1, oCount)) * 0.18);
-      ctx.strokeStyle = withAlpha(palette.primary, 0.78);
-      ctx.beginPath();
-      ctx.roundRect(ox, by, towerW, 19, 5);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillStyle = withAlpha(palette.primary, 0.18 + (i / Math.max(1, oCount)) * 0.18);
+      ctx.strokeStyle = withAlpha(palette.primary, 0.82);
+      ctx.beginPath(); ctx.roundRect(ox, by, towerW, 19, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = palette.ink;
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.textBaseline = 'middle';
@@ -722,27 +681,20 @@ export function drawHighPrecision(
     }
   }
 
-  // Central Luminous Reduction Forge Card
   ctx.fillStyle = palette.surface;
-  ctx.strokeStyle = withAlpha(palette.primary, 0.45);
+  ctx.strokeStyle = withAlpha(palette.primary, 0.5);
   ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.roundRect(cx, cy, forgeW, cardH, 12);
-  ctx.fill();
-  ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(cx, cy, forgeW, cardH, 12); ctx.fill(); ctx.stroke();
 
-  // Operator energy orb
   const orbX = cx + forgeW - 44;
   const orbY = cy + 44;
   drawGlowingPoint(ctx, orbX, orbY, palette.primary, 18, palette, clockSec);
   ctx.fillStyle = palette.isPaper ? '#fff' : '#0b0e14';
   ctx.font = '700 14px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(activeStep.op.length > 3 ? activeStep.op.slice(0, 2) : activeStep.op, orbX, orbY + 1);
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   ctx.font = '600 11px "Manrope", sans-serif';
   ctx.fillStyle = palette.primary;
   ctx.fillText(`当前规约 · ${activeStep.op}`, cx + 18, cy + 16);
@@ -753,16 +705,12 @@ export function drawHighPrecision(
   ctx.fillText(`R: ${fmtLong(activeStep.right)}`, cx + 18, cy + 64);
 
   ctx.strokeStyle = palette.border;
-  ctx.beginPath();
-  ctx.moveTo(cx + 18, cy + 92);
-  ctx.lineTo(cx + forgeW - 18, cy + 92);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx + 18, cy + 92); ctx.lineTo(cx + forgeW - 18, cy + 92); ctx.stroke();
 
   ctx.fillStyle = palette.ok;
   ctx.font = '600 13px "JetBrains Mono", monospace';
   ctx.fillText(`= ${fmtLong(activeStep.result)}`, cx + 18, cy + 106);
 
-  // Recent reduction history timeline bars
   const histW = wide ? forgeW + towerW * 2 + 36 : forgeW;
   const histX = (w - histW) * 0.5;
   const histTop = cy + cardH + 20;
@@ -775,14 +723,10 @@ export function drawHighPrecision(
     const st = data.steps[idx];
     const y = histTop + k * 24;
     const active = idx === frameIndex;
-    ctx.fillStyle = active ? withAlpha(palette.primary, 0.2) : withAlpha(palette.ink, 0.028);
-    ctx.beginPath();
-    ctx.roundRect(histX, y, histW, 20, 4);
-    ctx.fill();
+    ctx.fillStyle = active ? withAlpha(palette.primary, 0.22) : withAlpha(palette.ink, 0.03);
+    ctx.beginPath(); ctx.roundRect(histX, y, histW, 20, 4); ctx.fill();
     if (active) {
-      ctx.strokeStyle = withAlpha(palette.primary, 0.6);
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.strokeStyle = withAlpha(palette.primary, 0.65); ctx.lineWidth = 1; ctx.stroke();
     }
     ctx.font = '500 10.5px "JetBrains Mono", monospace';
     ctx.fillStyle = active ? palette.ink : palette.ink2;
@@ -791,7 +735,6 @@ export function drawHighPrecision(
     ctx.fillText(`#${String(st.step).padStart(2, '0')}  [${st.op.padEnd(6, ' ')}]  →  ${preview}`, histX + 12, y + 10);
   }
 
-  // Final grouped digit tape cleanly inside safe area bottom
   const tapeY = area.bottom - 44;
   ctx.fillStyle = palette.inkMuted;
   ctx.font = '600 10.5px "Manrope", sans-serif';

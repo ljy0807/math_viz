@@ -25,8 +25,8 @@ export function drawPi(
 
   const showCircle = method === 'circle' || method === 'race';
   const showLeibniz = method === 'leibniz' || method === 'race';
-  const safeBottom = isMobile ? h - 168 : rc.zen ? h - 134 : h - 224;
-  const safeTop = rc.zen ? 34 : 32;
+  const safeBottom = isMobile ? h - 168 : rc.zen ? h - 136 : h - 226;
+  const safeTop = rc.zen ? 34 : 30;
 
   if (showCircle) {
     const cf = res.inscribed[Math.min(frameIndex, res.inscribed.length - 1)];
@@ -41,70 +41,56 @@ export function drawPi(
     const radius = clamp(baseR * view.zoom, 36, Math.min(w, h) * 0.85);
 
     ctx.save();
-    // Ambient optical halo behind unit circle
     if (!palette.isPaper) {
-      const aura = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius * 1.25);
-      aura.addColorStop(0, withAlpha(palette.primary, 0.12));
-      aura.addColorStop(0.65, withAlpha(palette.curve, 0.05));
+      const aura = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.38);
+      aura.addColorStop(0, withAlpha(palette.primary, 0.16));
+      aura.addColorStop(0.6, withAlpha(palette.curve, 0.08));
       aura.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.25, 0, TAU);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, radius * 1.38, 0, TAU); ctx.fill();
     }
 
-    // Concentric compass reference rings
     for (let k = 1; k <= 3; k++) {
       ctx.strokeStyle = palette.gridMinor;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * (0.33 * k), 0, TAU);
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, radius * (0.33 * k), 0, TAU); ctx.stroke();
     }
 
-    // Luminous ideal circle
     if (!palette.isPaper) {
-      ctx.strokeStyle = withAlpha(palette.curve, 0.28);
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, TAU);
-      ctx.stroke();
+      ctx.strokeStyle = withAlpha(palette.curve, 0.30);
+      ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(cx, cy, radius, 0, TAU); ctx.stroke();
     }
     ctx.strokeStyle = palette.curve;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, TAU);
-    ctx.stroke();
+    ctx.lineWidth = 1.9;
+    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, TAU); ctx.stroke();
 
-    // Inscribed polygon with radial amber fill & glowing perimeter
     const drawSides = Math.min(n, 360);
     ctx.beginPath();
     for (let i = 0; i < drawSides; i++) {
       const a = -Math.PI / 2 + (i * TAU) / drawSides;
       const px = cx + Math.cos(a) * radius;
       const py = cy + Math.sin(a) * radius;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath();
     const polyFill = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
-    polyFill.addColorStop(0, withAlpha(palette.primary, palette.isPaper ? 0.04 : 0.06));
-    polyFill.addColorStop(1, withAlpha(palette.primary, palette.isPaper ? 0.14 : 0.22));
+    polyFill.addColorStop(0, withAlpha(palette.primary, palette.isPaper ? 0.04 : 0.07));
+    polyFill.addColorStop(1, withAlpha(palette.primary, palette.isPaper ? 0.15 : 0.24));
     ctx.fillStyle = polyFill;
     ctx.fill();
     if (!palette.isPaper) {
-      ctx.strokeStyle = withAlpha(palette.primary, 0.28);
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = withAlpha(palette.primary, 0.30);
+      ctx.lineWidth = 7;
       ctx.stroke();
     }
     ctx.strokeStyle = palette.primary;
-    ctx.lineWidth = 2.1;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Fundamental central sector wedge
     const a0 = -Math.PI / 2;
     const a1 = a0 + TAU / Math.min(n, 360);
-    ctx.fillStyle = withAlpha(palette.ok, palette.isPaper ? 0.2 : 0.28);
+    ctx.fillStyle = withAlpha(palette.ok, palette.isPaper ? 0.22 : 0.32);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(a0) * radius, cy + Math.sin(a0) * radius);
@@ -112,95 +98,66 @@ export function drawPi(
     ctx.closePath();
     ctx.fill();
 
-    // Radial spokes
     const spokes = Math.min(n, 48);
-    ctx.strokeStyle = withAlpha(palette.primary, 0.26);
+    ctx.strokeStyle = withAlpha(palette.primary, 0.28);
     ctx.lineWidth = 1;
     for (let i = 0; i < spokes; i++) {
       const idx = n <= 48 ? i : Math.round((i * n) / spokes);
       const a = -Math.PI / 2 + (idx * TAU) / n;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius); ctx.stroke();
     }
 
-    drawGlowingPoint(ctx, cx, cy, palette.ink, 3, palette);
+    drawGlowingPoint(ctx, cx, cy, palette.ink, 3.2, palette);
 
     if (n <= 48) {
       for (let i = 0; i < n; i++) {
         const a = -Math.PI / 2 + (i * TAU) / n;
         ctx.fillStyle = palette.primary;
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, n <= 12 ? 3.5 : 2.2, 0, TAU);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, n <= 12 ? 3.5 : 2.3, 0, TAU); ctx.fill();
       }
     }
 
-    // Arc-chord optical magnifier in TOP-LEFT with dashed rays linking to actual top arc
     if (!isMobile) {
       const magW = 118;
       const magH = 84;
       const mx = panelLeft + 8;
       const my = safeTop + 26;
-
-      // Dashed optical link rays to apex of the circle
       const apexX = cx;
       const apexY = cy - radius;
       ctx.save();
-      ctx.strokeStyle = withAlpha(palette.curve, 0.25);
+      ctx.strokeStyle = withAlpha(palette.curve, 0.28);
       ctx.setLineDash([3, 4]);
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(mx + magW, my + 24);
-      ctx.lineTo(apexX, apexY);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(mx + magW, my + 24); ctx.lineTo(apexX, apexY); ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
       ctx.save();
-      ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.92)' : 'rgba(11,15,23,0.88)';
+      ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.92)' : 'rgba(7,16,34,0.88)';
       ctx.strokeStyle = palette.gridMajor;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(mx, my, magW, magH, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.clip();
+      ctx.beginPath(); ctx.roundRect(mx, my, magW, magH, 8); ctx.fill(); ctx.stroke(); ctx.clip();
 
       const sagittaRatio = clamp((1 - Math.cos(Math.PI / n)) * 520, 2.5, 28);
       const midY = my + 26;
-      ctx.strokeStyle = palette.curve;
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = palette.curve; ctx.lineWidth = 1.9;
       ctx.beginPath();
       ctx.moveTo(mx - 4, midY + sagittaRatio);
       ctx.quadraticCurveTo(mx + magW * 0.5, midY - sagittaRatio * 0.85, mx + magW + 4, midY + sagittaRatio);
       ctx.stroke();
 
-      ctx.strokeStyle = palette.primary;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(mx + 8, midY + sagittaRatio * 0.9);
-      ctx.lineTo(mx + magW - 8, midY + sagittaRatio * 0.9);
-      ctx.stroke();
+      ctx.strokeStyle = palette.primary; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(mx + 8, midY + sagittaRatio * 0.9); ctx.lineTo(mx + magW - 8, midY + sagittaRatio * 0.9); ctx.stroke();
 
       ctx.fillStyle = palette.inkMuted;
-      ctx.font = '500 9.5px "Manrope", sans-serif';
-      ctx.textAlign = 'left';
+      ctx.font = '500 9.5px "Manrope", sans-serif'; ctx.textAlign = 'left';
       ctx.fillText('弦弧放大镜', mx + 9, my + magH - 22);
-      ctx.font = '500 9.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = palette.primary;
+      ctx.font = '500 9.5px "JetBrains Mono", monospace'; ctx.fillStyle = palette.primary;
       ctx.fillText(`ε=${formatNum(cf.absError, 2)}`, mx + 9, my + magH - 9);
       ctx.restore();
     }
 
-    drawStageBadgeText(
-      ctx,
-      `割圆术 · 内接正 ${n} 边形  π ≈ ${formatNum(cf.value, 9)}`,
-      panelLeft + 8,
-      safeTop,
-      palette.primary
-    );
+    drawStageBadgeText(ctx, `割圆术 · 内接正 ${n} 边形  π ≈ ${formatNum(cf.value, 9)}`, panelLeft + 8, safeTop, palette.primary);
     ctx.restore();
   }
 
@@ -210,11 +167,11 @@ export function drawPi(
     const region = isRaceSideBySide
       ? {
           left: Math.round(w * 0.515),
-          right: w - 32,
+          right: w - 30,
           top: fullRegion.top,
           bottom: fullRegion.bottom,
-          width: Math.max(200, w - 32 - Math.round(w * 0.515)),
-          height: Math.max(180, fullRegion.bottom - fullRegion.top)
+          width: Math.max(200, w - 30 - Math.round(w * 0.515)),
+          height: Math.max(170, fullRegion.bottom - fullRegion.top)
         }
       : isRaceStacked
         ? {
@@ -228,12 +185,8 @@ export function drawPi(
         : fullRegion;
 
     if (isRaceSideBySide) {
-      ctx.strokeStyle = palette.gridMajor;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(w * 0.49), region.top);
-      ctx.lineTo(Math.round(w * 0.49), region.bottom);
-      ctx.stroke();
+      ctx.strokeStyle = palette.gridMajor; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.round(w * 0.49), region.top); ctx.lineTo(Math.round(w * 0.49), region.bottom); ctx.stroke();
     }
 
     const ref = res.exactPi;
@@ -245,29 +198,21 @@ export function drawPi(
 
     const refY = mapY(ref);
     ctx.save();
-    ctx.strokeStyle = palette.ok;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(region.left, refY);
-    ctx.lineTo(region.right, refY);
-    ctx.stroke();
+    ctx.strokeStyle = palette.ok; ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.moveTo(region.left, refY); ctx.lineTo(region.right, refY); ctx.stroke();
     ctx.setLineDash([]);
     drawStageBadgeText(ctx, `π = ${formatNum(ref, 10)}`, region.right - 6, refY - 17, palette.ok, 'right');
 
-    // Translucent error envelope between Leibniz wave and π asymptote
     ctx.beginPath();
     ctx.moveTo(mapX(0), refY);
     for (let i = 0; i <= lfIdx; i++) ctx.lineTo(mapX(i), mapY(res.leibniz[i].value));
     ctx.lineTo(mapX(lfIdx), refY);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(palette.curve, palette.isPaper ? 0.08 : 0.11);
+    ctx.fillStyle = withAlpha(palette.curve, palette.isPaper ? 0.08 : 0.13);
     ctx.fill();
 
-    // Glowing Leibniz wave
     if (!palette.isPaper) {
-      ctx.strokeStyle = withAlpha(palette.curve, 0.24);
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = withAlpha(palette.curve, 0.28); ctx.lineWidth = 7;
       ctx.beginPath();
       for (let i = 0; i <= lfIdx; i++) {
         const px = mapX(i), py = mapY(res.leibniz[i].value);
@@ -275,8 +220,7 @@ export function drawPi(
       }
       ctx.stroke();
     }
-    ctx.strokeStyle = palette.curve;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.curve; ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let i = 0; i <= lfIdx; i++) {
       const px = mapX(i), py = mapY(res.leibniz[i].value);
@@ -286,19 +230,14 @@ export function drawPi(
 
     const ax = mapX(lfIdx);
     const ay = mapY(res.leibniz[lfIdx].value);
-    ctx.strokeStyle = withAlpha(palette.race, 0.72);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(ax, refY);
-    ctx.stroke();
+    ctx.strokeStyle = withAlpha(palette.race, 0.78); ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, refY); ctx.stroke();
 
     if (method === 'race') {
       const cLen = res.inscribed.length;
       const cIdx = Math.min(frameIndex, cLen - 1);
       if (!palette.isPaper) {
-        ctx.strokeStyle = withAlpha(palette.primary, 0.25);
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = withAlpha(palette.primary, 0.28); ctx.lineWidth = 7;
         ctx.beginPath();
         for (let i = 0; i <= cIdx; i++) {
           const px = mapX((i / Math.max(1, cLen - 1)) * (len - 1));
@@ -307,8 +246,7 @@ export function drawPi(
         }
         ctx.stroke();
       }
-      ctx.strokeStyle = palette.primary;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = palette.primary; ctx.lineWidth = 2.3;
       ctx.beginPath();
       for (let i = 0; i <= cIdx; i++) {
         const px = mapX((i / Math.max(1, cLen - 1)) * (len - 1));
@@ -316,20 +254,11 @@ export function drawPi(
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.stroke();
-      const cxPt = mapX((cIdx / Math.max(1, cLen - 1)) * (len - 1));
-      const cyPt = mapY(res.inscribed[cIdx].value);
-      drawGlowingPoint(ctx, cxPt, cyPt, palette.primary, 4.4, palette, cIdx === cLen - 1 ? clockSec : undefined);
+      drawGlowingPoint(ctx, mapX((cIdx / Math.max(1, cLen - 1)) * (len - 1)), mapY(res.inscribed[cIdx].value), palette.primary, 4.6, palette, cIdx === cLen - 1 ? clockSec : undefined);
     }
 
-    drawGlowingPoint(ctx, ax, ay, palette.curve, 4.6, palette, clockSec);
-
-    drawStageBadgeText(
-      ctx,
-      `Leibniz · N=${res.leibniz[lfIdx].n.toLocaleString('en-US')}  S=${formatNum(res.leibniz[lfIdx].value, 8)}`,
-      region.left,
-      region.top - 22,
-      palette.curve
-    );
+    drawGlowingPoint(ctx, ax, ay, palette.curve, 4.8, palette, clockSec);
+    drawStageBadgeText(ctx, `Leibniz · N=${res.leibniz[lfIdx].n.toLocaleString('en-US')}  S=${formatNum(res.leibniz[lfIdx].value, 8)}`, region.left, region.top - 22, palette.curve);
     ctx.restore();
 
     if (hover && hover.px >= region.left && hover.px <= region.right) {
@@ -349,27 +278,12 @@ export function drawE(rc: RenderContext, res: EBatchResponse): void {
   const ymin = 1.85;
   const ymax = 2.82;
 
-  const { mapX, mapY } = drawGridAndAxes(
-    ctx,
-    region,
-    0.4,
-    frames.length + 0.6,
-    ymin,
-    ymax,
-    palette,
-    'Taylor 展开阶数 n',
-    '部分和 Sₙ'
-  );
+  const { mapX, mapY } = drawGridAndAxes(ctx, region, 0.4, frames.length + 0.6, ymin, ymax, palette, 'Taylor 展开阶数 n', '部分和 Sₙ');
 
   const refY = mapY(res.exactE);
   ctx.save();
-  ctx.strokeStyle = palette.ok;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 5]);
-  ctx.beginPath();
-  ctx.moveTo(region.left, refY);
-  ctx.lineTo(region.right, refY);
-  ctx.stroke();
+  ctx.strokeStyle = palette.ok; ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
+  ctx.beginPath(); ctx.moveTo(region.left, refY); ctx.lineTo(region.right, refY); ctx.stroke();
   ctx.setLineDash([]);
   drawStageBadgeText(ctx, `e = ${formatNum(res.exactE, 12)}`, region.right - 6, refY - 17, palette.ok, 'right');
 
@@ -384,42 +298,31 @@ export function drawE(rc: RenderContext, res: EBatchResponse): void {
     const isCur = i === activeIdx;
 
     const grad = ctx.createLinearGradient(0, yPrev, 0, yBase);
-    grad.addColorStop(0, withAlpha(palette.curve, isCur ? 0.34 : 0.2));
+    grad.addColorStop(0, withAlpha(palette.curve, isCur ? 0.38 : 0.22));
     grad.addColorStop(1, withAlpha(palette.curve, 0.03));
     ctx.fillStyle = grad;
     ctx.fillRect(cx - barW * 0.5, yPrev, barW, Math.max(1, yBase - yPrev));
 
-    ctx.fillStyle = isCur ? palette.primary : withAlpha(palette.primary, 0.78);
+    ctx.fillStyle = isCur ? palette.primary : withAlpha(palette.primary, 0.82);
     ctx.fillRect(cx - barW * 0.5, yTop, barW, Math.max(2, yPrev - yTop));
 
     if (isCur) {
-      ctx.strokeStyle = palette.primary;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = palette.primary; ctx.lineWidth = 1.6;
       ctx.strokeRect(cx - barW * 0.5, yTop, barW, Math.max(1, yBase - yTop));
     }
   }
 
-  // Luminous cumulative polyline
-  ctx.strokeStyle = palette.ink;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = palette.ink; ctx.lineWidth = 2.1;
   ctx.beginPath();
   for (let i = 0; i <= activeIdx; i++) {
-    const px = mapX(frames[i].n);
-    const py = mapY(frames[i].value);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+    const px = mapX(frames[i].n), py = mapY(frames[i].value);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
 
   const active = frames[activeIdx];
-  drawGlowingPoint(ctx, mapX(active.n), mapY(active.value), palette.primary, 4.8, palette, clockSec);
-  drawStageBadgeText(
-    ctx,
-    `n=${active.n}  新增 1/${active.n}! = ${formatNum(active.term, 4)}  |Sₙ−e| = ${formatNum(active.absError, 3)}`,
-    region.left,
-    region.top - 22,
-    palette.primary
-  );
+  drawGlowingPoint(ctx, mapX(active.n), mapY(active.value), palette.primary, 5.2, palette, clockSec);
+  drawStageBadgeText(ctx, `n=${active.n}  新增 1/${active.n}! = ${formatNum(active.term, 4)}  |Sₙ−e| = ${formatNum(active.absError, 3)}`, region.left, region.top - 22, palette.primary);
   ctx.restore();
 
   if (hover && hover.px >= region.left && hover.px <= region.right) {

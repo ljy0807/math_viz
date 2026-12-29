@@ -93,7 +93,7 @@ export function ConvergenceChart({
       : pad.left + (Math.min(frameIndex, frameCount - 1) / (frameCount - 1)) * plotW;
 
   return (
-    <div className="hud-panel flex w-[308px] flex-col gap-1 rounded-xl p-2.5">
+    <div className="hud-panel flex w-[262px] flex-col gap-1 rounded-2xl p-2 2xl:w-[296px]">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <span className="truncate text-[11px] font-semibold text-[var(--ink)]">{title}</span>
         <div className="flex shrink-0 items-center gap-2">

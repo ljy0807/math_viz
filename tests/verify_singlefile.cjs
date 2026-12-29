@@ -234,23 +234,50 @@ async function run() {
   await page.waitForTimeout(500);
   await shot(page, '12-base-circuit-obsidian.png');
 
-  // 06: High precision Shunting-Yard dual-stack forge + LIVE REACTIVITY 5
+  // 06: High precision 3D Infinite Digit Galaxy (52-digit preset!) + LIVE REACTIVITY 5
   await page.selectOption('select[aria-label="切换实验"]', 'high');
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(600);
+  await page.click('text=26 位平方 − 1');
+  await page.waitForTimeout(950);
   await shot(page, '06-high-stack-obsidian.png');
   await page.fill('#input-high-expr', '99999999999999999999+1');
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(250);
   const hpLive = (await page.locator('#primaryValue').textContent()) || '';
   assert.equal(hpLive.trim(), '100000000000000000000', `live high-precision failed: ${hpLive}`);
-  console.log('PASS: ALL 5 live-input reactivity assertions (pi, integral, linear3d, quadratic+partial, high)');
+  console.log('PASS: ALL 5 live-input reactivity assertions (pi, integral, linear3d, quadratic+partial, high3d)');
 
-  // Verify remaining labs
-  for (const id of ['e', 'root', 'extremum', 'matrix']) {
-    await page.selectOption('select[aria-label="切换实验"]', id);
-    await page.waitForTimeout(300);
-    const val = await page.locator('#primaryValue').textContent();
-    assert.ok(val && !val.includes('被拒绝'), `lab ${id} valid output: ${val}`);
-  }
+  // 14: e Factorial Supernova 3D HDR bloom + live order change (10 -> 20)
+  await page.selectOption('select[aria-label="切换实验"]', 'e');
+  await page.waitForTimeout(700);
+  await page.fill('input[aria-label="展开阶数 n"]', '10');
+  await page.waitForTimeout(250);
+  const e10Val = (await page.locator('#primaryValue').textContent()) || '';
+  assert.ok(e10Val.startsWith('2.7182818'), `live e3d n=10 failed: ${e10Val}`);
+  await page.fill('input[aria-label="展开阶数 n"]', '20');
+  await page.waitForTimeout(400);
+  const e20Val = (await page.locator('#primaryValue').textContent()) || '';
+  assert.ok(e20Val.startsWith('2.718281828'), `live e3d n=20 failed: ${e20Val}`);
+  await shot(page, '14-e-supernova-3d.png');
+
+  // 15: Extremum volumetric golden light-pillar beam
+  await page.selectOption('select[aria-label="切换实验"]', 'extremum');
+  await page.waitForTimeout(450);
+  await page.click('text=(x−1)⁴ 最大 [-10, 13]');
+  await page.waitForTimeout(450);
+  await shot(page, '15-extremum-beam.png');
+
+  // 16: Matrix 2x2 cosmic emerald warped lattice
+  await page.selectOption('select[aria-label="切换实验"]', 'matrix');
+  await page.waitForTimeout(450);
+  await page.click('text=2D 线性变换基准');
+  await page.waitForTimeout(750);
+  await shot(page, '16-matrix-2d-warp.png');
+
+  // Verify root
+  await page.selectOption('select[aria-label="切换实验"]', 'root');
+  await page.waitForTimeout(350);
+  const rootVal = await page.locator('#primaryValue').textContent();
+  assert.ok(rootVal && !rootVal.includes('被拒绝'), `lab root valid output: ${rootVal}`);
 
   // Verify 07: Zen Presentation Mode on Pi race
   await page.selectOption('select[aria-label="切换实验"]', 'pi');

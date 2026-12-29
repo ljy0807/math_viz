@@ -2,58 +2,58 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   math_viz · 双主题光学精密科学仪器设计系统 (Obsidian Optical ↔ Swiss Daylight)
-   2 字体家族纪律：Manrope（界面/标题） + JetBrains Mono（数值读数/矩阵/遥测）
-   显式 transition 属性，零紫蓝霓虹，零装饰胶囊，tabular-nums 防抖动
+   math_viz · 深空蓝宝石数学天文台 v4 设计系统
+   (Deep-Space Sapphire Cosmic Observatory ↔ Swiss Daylight Paper)
    ========================================================================== */
 
 :root,
 html[data-theme="obsidian"] {
-  --bg: #05070B;
-  --bg-canvas: #06080D;
-  --surface: #0D1119;
-  --surface-glass: rgba(11, 15, 23, 0.78);
-  --surface-elevated: #161C29;
-  --surface-input: #090C13;
-  --border: rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.17);
-  --border-specular: rgba(255, 255, 255, 0.12);
-  --ink: #F4F6FA;
-  --ink-2: #B0B9C9;
-  --ink-muted: #7C879B;
-  --signal-primary: #FFB020;
-  --signal-primary-ink: #120C02;
-  --signal-primary-soft: rgba(255, 176, 32, 0.14);
-  --signal-curve: #38BDF8;
-  --signal-curve-soft: rgba(56, 189, 248, 0.14);
-  --signal-ok: #34D399;
-  --signal-ok-soft: rgba(52, 211, 153, 0.14);
-  --signal-race: #FB7185;
-  --signal-race-soft: rgba(251, 113, 133, 0.14);
-  --signal-err: #F43F5E;
-  --signal-err-soft: rgba(244, 63, 94, 0.13);
-  --grid-minor: rgba(255, 255, 255, 0.045);
-  --grid-major: rgba(255, 255, 255, 0.115);
-  --axis-line: rgba(255, 255, 255, 0.36);
-  --shadow-float: 0 24px 60px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --bg: #040814;
+  --bg-canvas: #050b19;
+  --surface: rgba(10, 21, 42, 0.78);
+  --surface-glass: rgba(9, 19, 38, 0.74);
+  --surface-elevated: rgba(18, 36, 68, 0.86);
+  --surface-input: rgba(6, 13, 27, 0.84);
+  --border: rgba(164, 204, 255, 0.14);
+  --border-strong: rgba(188, 222, 255, 0.28);
+  --border-specular: rgba(205, 232, 255, 0.18);
+  --ink: #F2F7FF;
+  --ink-2: #B8CBE6;
+  --ink-muted: #829BC0;
+  --signal-primary: #FFD180;
+  --signal-primary-ink: #1A1104;
+  --signal-primary-soft: rgba(255, 209, 128, 0.16);
+  --signal-curve: #5CE1FF;
+  --signal-curve-soft: rgba(92, 225, 255, 0.15);
+  --signal-ok: #5EF2C4;
+  --signal-ok-soft: rgba(94, 242, 196, 0.14);
+  --signal-race: #FF8FB8;
+  --signal-race-soft: rgba(255, 143, 184, 0.15);
+  --signal-err: #FF788A;
+  --signal-err-soft: rgba(255, 120, 138, 0.14);
+  --grid-minor: rgba(152, 198, 255, 0.055);
+  --grid-major: rgba(164, 208, 255, 0.14);
+  --axis-line: rgba(184, 220, 255, 0.36);
+  --shadow-float: 0 28px 72px rgba(0, 2, 12, 0.66), inset 0 1px 0 rgba(210, 234, 255, 0.14);
   --font-sans: 'Manrope', 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'STKaiti', 'KaiTi', 'Songti SC', Georgia, serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
   color-scheme: dark;
 }
 
 html[data-theme="paper"] {
-  --bg: #F5F3EC;
+  --bg: #F6F3EA;
   --bg-canvas: #FCFBF7;
-  --surface: #FFFFFF;
+  --surface: rgba(255, 255, 255, 0.90);
   --surface-glass: rgba(255, 255, 255, 0.86);
-  --surface-elevated: #ECE9DF;
-  --surface-input: #F3F1EA;
-  --border: rgba(17, 20, 27, 0.10);
-  --border-strong: rgba(17, 20, 27, 0.22);
-  --border-specular: rgba(255, 255, 255, 0.9);
-  --ink: #10131A;
-  --ink-2: #444C5E;
-  --ink-muted: #5C6578;
+  --surface-elevated: #ECE7DA;
+  --surface-input: #F5F2E9;
+  --border: rgba(17, 24, 39, 0.11);
+  --border-strong: rgba(17, 24, 39, 0.24);
+  --border-specular: rgba(255, 255, 255, 0.95);
+  --ink: #101522;
+  --ink-2: #3F4A62;
+  --ink-muted: #5C6780;
   --signal-primary: #D9480F;
   --signal-primary-ink: #FFFFFF;
   --signal-primary-soft: rgba(217, 72, 15, 0.10);
@@ -65,10 +65,10 @@ html[data-theme="paper"] {
   --signal-race-soft: rgba(190, 18, 60, 0.10);
   --signal-err: #DC2626;
   --signal-err-soft: rgba(220, 38, 38, 0.09);
-  --grid-minor: rgba(17, 20, 27, 0.05);
-  --grid-major: rgba(17, 20, 27, 0.13);
-  --axis-line: rgba(17, 20, 27, 0.44);
-  --shadow-float: 0 20px 48px rgba(17, 20, 27, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --grid-minor: rgba(17, 24, 39, 0.055);
+  --grid-major: rgba(17, 24, 39, 0.13);
+  --axis-line: rgba(17, 24, 39, 0.42);
+  --shadow-float: 0 22px 54px rgba(17, 24, 39, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   color-scheme: light;
 }
 
@@ -91,7 +91,7 @@ html, body, #root {
 
 body {
   overflow-x: hidden;
-  transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1), color 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tabular {
@@ -103,86 +103,274 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Specular optical glass panel */
+/* Deep-space sapphire cosmic nebula backdrop */
+.cosmic-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 115% 80% at 78% -10%, rgba(28, 62, 124, 0.65) 0%, rgba(11, 27, 56, 0.48) 38%, transparent 72%),
+    radial-gradient(ellipse 85% 85% at 6% 106%, rgba(9, 44, 68, 0.72) 0%, transparent 62%),
+    radial-gradient(ellipse 65% 55% at 52% 45%, rgba(62, 42, 118, 0.22) 0%, transparent 70%),
+    linear-gradient(155deg, #060e20 0%, #040814 48%, #070e22 100%);
+}
+
+html[data-theme="paper"] .cosmic-backdrop {
+  background:
+    radial-gradient(ellipse 100% 70% at 80% -10%, rgba(217, 72, 15, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 85% 75% at 10% 100%, rgba(29, 78, 216, 0.07) 0%, transparent 62%),
+    linear-gradient(155deg, #FAF8F2 0%, #F4F0E5 55%, #F7F4EC 100%);
+}
+
+.cosmic-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.28;
+  background-image:
+    radial-gradient(rgba(200, 228, 255, 0.85) 0.6px, transparent 0.8px),
+    radial-gradient(rgba(255, 226, 175, 0.6) 0.5px, transparent 0.8px);
+  background-size: 137px 151px, 199px 173px;
+  background-position: 17px 29px, 56px 78px;
+}
+
+html[data-theme="paper"] .cosmic-backdrop::after {
+  opacity: 0.14;
+  background-image: radial-gradient(rgba(17, 24, 39, 0.35) 0.6px, transparent 0.8px);
+  background-size: 32px 32px;
+}
+
+@keyframes auroraDrift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(42px, 28px, 0) scale(1.12); }
+}
+
+.cosmic-aurora {
+  position: fixed;
+  border-radius: 999px;
+  filter: blur(110px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.45;
+  mix-blend-mode: screen;
+}
+
+html[data-theme="paper"] .cosmic-aurora {
+  opacity: 0.12;
+  mix-blend-mode: multiply;
+}
+
+.cosmic-aurora-a {
+  width: 600px;
+  height: 600px;
+  left: -190px;
+  top: -220px;
+  background: rgba(45, 195, 245, 0.30);
+  animation: auroraDrift 18s ease-in-out infinite alternate;
+}
+
+.cosmic-aurora-b {
+  width: 680px;
+  height: 680px;
+  right: -220px;
+  bottom: -260px;
+  background: rgba(114, 86, 225, 0.28);
+  animation: auroraDrift 24s ease-in-out -7s infinite alternate-reverse;
+}
+
+.cosmic-aurora-c {
+  width: 360px;
+  height: 360px;
+  left: 42%;
+  top: 32%;
+  background: rgba(255, 200, 110, 0.14);
+  animation: auroraDrift 28s ease-in-out -11s infinite alternate;
+}
+
+/* Iconic dual-orbit glowing planetary sigil */
+.brand-sigil {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 224, 165, 0.28), rgba(8, 18, 38, 0.88) 65%);
+  box-shadow: inset 0 0 0 1px rgba(255, 217, 155, 0.42), 0 0 24px rgba(92, 225, 255, 0.22);
+}
+
+html[data-theme="paper"] .brand-sigil {
+  background: radial-gradient(circle at 35% 30%, rgba(217, 72, 15, 0.18), rgba(255, 255, 255, 0.96) 68%);
+  box-shadow: inset 0 0 0 1px rgba(217, 72, 15, 0.35), 0 4px 14px rgba(217, 72, 15, 0.12);
+}
+
+.brand-sigil::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(92, 225, 255, 0.78);
+}
+
+html[data-theme="paper"] .brand-sigil::before {
+  border-color: rgba(29, 78, 216, 0.65);
+}
+
+.brand-sigil::after {
+  content: '';
+  position: absolute;
+  inset: 9px 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 209, 128, 0.72);
+  transform: rotate(-32deg);
+}
+
+html[data-theme="paper"] .brand-sigil::after {
+  border-color: rgba(217, 72, 15, 0.72);
+}
+
+.brand-sigil-core {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #fff6dc;
+  box-shadow: 0 0 14px #ffd180, 0 0 6px #ffffff;
+}
+
+html[data-theme="paper"] .brand-sigil-core {
+  background: #D9480F;
+  box-shadow: 0 0 8px rgba(217, 72, 15, 0.45);
+}
+
+/* Poetic italic display accent */
+.poetic-accent {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 500;
+  background: linear-gradient(108deg, #FFE6B3 0%, #FF9AC4 48%, #7BE8FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-theme="paper"] .poetic-accent {
+  background: linear-gradient(108deg, #D9480F 0%, #BE123C 52%, #1D4ED8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Luminous sapphire glass HUD panel */
 .hud-panel {
   background-color: var(--surface-glass);
   border: 1px solid var(--border);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
   box-shadow: var(--shadow-float);
 }
 
-/* Cursor-tracking specular light card for the 11-module observatory atlas */
-.spotlight-card {
+/* Observatory beveled stage frame with specular top rim */
+.observatory-frame {
+  position: relative;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 28px 80px rgba(0, 2, 12, 0.6), inset 0 1px 0 rgba(205, 232, 255, 0.14);
+}
+
+.observatory-frame::before {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 0;
+  height: 1px;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(165, 224, 255, 0.62), transparent);
+}
+
+html[data-theme="paper"] .observatory-frame::before {
+  background: linear-gradient(90deg, transparent, rgba(217, 72, 15, 0.35), transparent);
+}
+
+/* Radiant aurora sector bay on the 1-screen Constellation Atlas */
+.sector-bay {
   position: relative;
   overflow: hidden;
-  background-color: var(--surface);
+  background: linear-gradient(155deg, rgba(12, 26, 52, 0.80) 0%, rgba(6, 14, 30, 0.88) 100%);
   border: 1px solid var(--border);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--border-specular);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: 0 18px 46px rgba(0, 3, 14, 0.52), inset 0 1px 0 rgba(200, 230, 255, 0.14);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html[data-theme="paper"] .spotlight-card {
-  box-shadow: 0 8px 24px rgba(17, 20, 27, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+html[data-theme="paper"] .sector-bay {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 245, 237, 0.92) 100%);
+  box-shadow: 0 14px 36px rgba(17, 24, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-.spotlight-card::before {
+.sector-bay::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background: radial-gradient(380px circle at 100% 0%, var(--bay-glow, rgba(92, 225, 255, 0.16)), transparent 65%);
+  opacity: 0.72;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sector-bay::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(
-    420px circle at var(--mx, 50%) var(--my, 35%),
-    var(--signal-primary-soft),
-    transparent 62%
-  );
+  background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 40%), var(--bay-glow, rgba(92, 225, 255, 0.22)), transparent 60%);
   transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.spotlight-card:hover {
+.sector-bay:hover {
   transform: translateY(-2px);
-  border-color: var(--signal-primary);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  border-color: var(--bay-accent, var(--signal-curve));
+  box-shadow: 0 24px 60px rgba(0, 4, 18, 0.65), 0 0 36px var(--bay-glow, rgba(92, 225, 255, 0.14)), inset 0 1px 0 rgba(220, 240, 255, 0.22);
 }
 
-html[data-theme="paper"] .spotlight-card:hover {
-  box-shadow: 0 18px 40px rgba(17, 20, 27, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-}
-
-.spotlight-card:hover::before {
+.sector-bay:hover::after {
   opacity: 1;
 }
 
-/* Luminous primary action button with specular sweep */
+/* Warm champagne-gold luminous CTA button */
 .hero-glow-btn {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--signal-primary), color-mix(in srgb, var(--signal-primary) 82%, #FFE082));
-  color: var(--signal-primary-ink);
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--signal-primary) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(108deg, #FFE6B3 0%, #FFD082 48%, #F2B25E 100%);
+  color: #1F1507;
+  box-shadow: 0 14px 40px rgba(242, 178, 94, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html[data-theme="paper"] .hero-glow-btn {
   background: linear-gradient(135deg, #D9480F, #EA580C);
-  box-shadow: 0 10px 26px rgba(217, 72, 15, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  color: #FFFFFF;
+  box-shadow: 0 12px 28px rgba(217, 72, 15, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .hero-glow-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   filter: brightness(1.06);
-  box-shadow: 0 14px 36px color-mix(in srgb, var(--signal-primary) 44%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  box-shadow: 0 18px 50px rgba(242, 178, 94, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .hero-glow-btn:active:not(:disabled) {
   transform: scale(0.985);
 }
 
-/* Subtle pulsing live indicator dot (only genuinely live reactive computation) */
 @keyframes pulse-live {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.82); }
+  50% { opacity: 0.48; transform: scale(0.84); }
 }
 
 .live-dot {
@@ -225,7 +413,7 @@ button:disabled {
   background: transparent;
 }
 
-/* Range slider precision track */
+/* Luminous timeline & scrubber slider */
 input[type="range"].precision-range {
   -webkit-appearance: none;
   appearance: none;
@@ -237,35 +425,39 @@ input[type="range"].precision-range {
 input[type="range"].precision-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
-  background: var(--surface);
+  background: #FFF6DD;
   border: 2px solid var(--signal-primary);
-  box-shadow: 0 0 0 3px var(--signal-primary-soft), 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 14px var(--signal-primary), 0 0 0 4px var(--signal-primary-soft);
   cursor: grab;
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+html[data-theme="paper"] input[type="range"].precision-range::-webkit-slider-thumb {
+  background: #FFFFFF;
+}
 input[type="range"].precision-range::-webkit-slider-thumb:hover {
-  transform: scale(1.16);
-  box-shadow: 0 0 0 5px var(--signal-primary-soft), 0 2px 10px rgba(0, 0, 0, 0.5);
+  transform: scale(1.18);
+  box-shadow: 0 0 18px var(--signal-primary), 0 0 0 6px var(--signal-primary-soft);
 }
 input[type="range"].precision-range::-webkit-slider-thumb:active {
   cursor: grabbing;
   transform: scale(1.06);
 }
 input[type="range"].precision-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
-  background: var(--surface);
+  background: #FFF6DD;
   border: 2px solid var(--signal-primary);
+  box-shadow: 0 0 12px var(--signal-primary);
   cursor: grab;
 }
 
 /* KaTeX theme inheritance */
 .katex {
-  font-size: 1.02em;
+  font-size: 1.03em;
   color: inherit;
 }
 .katex-display {
@@ -274,13 +466,11 @@ input[type="range"].precision-range::-moz-range-thumb {
   overflow-y: hidden;
 }
 
-/* Selection */
 ::selection {
   background: var(--signal-primary);
   color: var(--signal-primary-ink);
 }
 
-/* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

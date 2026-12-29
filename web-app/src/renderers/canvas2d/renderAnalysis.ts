@@ -22,14 +22,6 @@ import {
 
 const TAU = Math.PI * 2;
 
-export interface AnalysisDragCallbacks {
-  onIntegralBounds?: (a: number, b: number) => void;
-  onDerivativePoint?: (x: number, h?: number) => void;
-}
-
-/**
- * Sample curve Y value near x via linear interpolation of the real C++ HEAPF64 buffer.
- */
 function sampleCurveAt(curve: CurveData | undefined, targetX: number): number | null {
   if (!curve || curve.count < 2) return null;
   const pts = curve.points;
@@ -54,7 +46,7 @@ export function drawIntegral(
   curve?: CurveData,
   onDrag?: (patch: { a?: string; b?: string }) => void
 ): void {
-  const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
+  const { ctx, w, h, palette, frameIndex, view, hover } = rc;
   drawBackground(ctx, w, h, palette);
   const region = getSafePlotRegion(w, h, rc.zen);
   const res = data.response;
@@ -67,8 +59,8 @@ export function drawIntegral(
     for (let i = 0; i < curve.count; i++) {
       const y = curve.points[i * 2 + 1];
       if (!Number.isFinite(y)) continue;
-      if (y < ymin) ymin = y;
-      if (y > ymax) ymax = y;
+      ymin = Math.min(ymin, y);
+      ymax = Math.max(ymax, y);
     }
   }
   for (const s of slices) {
@@ -77,10 +69,7 @@ export function drawIntegral(
       ymax = Math.max(ymax, s.y);
     }
   }
-  if (ymax - ymin < 1e-6) {
-    ymax += 1;
-    ymin -= 1;
-  }
+  if (ymax - ymin < 1e-6) { ymax += 1; ymin -= 1; }
   const padY = (ymax - ymin) * 0.14;
   const padX = (res.b - res.a) * 0.08;
   const world = applyWorldZoom(res.a - padX, res.b + padX, ymin - padY, ymax + padY, view, region);
@@ -92,7 +81,6 @@ export function drawIntegral(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Gradient luminous Riemann columns from C++ slices
   let hoveredSlice: { x: number; w: number; y: number } | null = null;
   for (let i = 0; i < slices.length; i++) {
     const s = slices[i];
@@ -107,21 +95,19 @@ export function drawIntegral(
 
     const col = s.y >= 0 ? palette.primary : palette.race;
     const grad = ctx.createLinearGradient(0, s.y >= 0 ? top : yZero, 0, s.y >= 0 ? yZero : top + rectH);
-    grad.addColorStop(0, withAlpha(col, isHovered ? 0.46 : palette.isPaper ? 0.24 : 0.30));
-    grad.addColorStop(1, withAlpha(col, isHovered ? 0.14 : 0.04));
+    grad.addColorStop(0, withAlpha(col, isHovered ? 0.54 : palette.isPaper ? 0.24 : 0.36));
+    grad.addColorStop(1, withAlpha(col, isHovered ? 0.16 : 0.05));
     ctx.fillStyle = grad;
     ctx.fillRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
-    ctx.strokeStyle = withAlpha(col, isHovered ? 0.95 : 0.62);
-    ctx.lineWidth = isHovered ? 1.6 : 0.9;
+    ctx.strokeStyle = withAlpha(col, isHovered ? 0.98 : 0.72);
+    ctx.lineWidth = isHovered ? 1.8 : 1;
     ctx.strokeRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
   }
 
-  // Trapezoid chord overlay & Simpson quadratic parabolic arches in race mode
   if (data.race && curve && curve.count >= 3) {
     const k = Math.max(2, Math.min(raceItem.n, 32));
-    // Trapezoid dashed chords (cyan)
-    ctx.strokeStyle = withAlpha(palette.curve, 0.85);
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = withAlpha(palette.curve, 0.9);
+    ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     for (let i = 0; i <= k; i++) {
@@ -134,10 +120,9 @@ export function drawIntegral(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Simpson parabolic arches (emerald) over pairs of subintervals
     const pairs = Math.max(1, Math.min(Math.floor(k / 2), 16));
-    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = withAlpha(palette.ok, 0.92);
+    ctx.lineWidth = 1.8;
     for (let p = 0; p < pairs; p++) {
       const xa = res.a + ((res.b - res.a) * p) / pairs;
       const xb = res.a + ((res.b - res.a) * (p + 1)) / pairs;
@@ -150,7 +135,6 @@ export function drawIntegral(
       for (let s = 0; s <= 12; s++) {
         const u = s / 12;
         const x = xa + (xb - xa) * u;
-        // Exact Lagrange quadratic passing through (xa,ya), (xm,ym), (xb,yb)
         const L0 = ((x - xm) * (x - xb)) / ((xa - xm) * (xa - xb));
         const L1 = ((x - xa) * (x - xb)) / ((xm - xa) * (xm - xb));
         const L2 = ((x - xa) * (x - xm)) / ((xb - xa) * (xb - xm));
@@ -162,23 +146,26 @@ export function drawIntegral(
     }
   }
 
-  // Luminous exact curve from C++ HEAPF64
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
+  // 3-pass plasma curve in dark mode, calibrated archival ink in paper mode
+  drawCurveF64(ctx, curve, mapX, mapY, palette.curve, 2.5, !palette.isPaper);
 
-  // Laser vertical gate lines at a & b
   [res.a, res.b].forEach((val, idx) => {
     const gx = mapX(val);
-    ctx.strokeStyle = withAlpha(idx === 0 ? palette.curve : palette.primary, 0.58);
+    const col = idx === 0 ? palette.curve : palette.primary;
+    if (!palette.isPaper) {
+      ctx.strokeStyle = withAlpha(col, 0.2);
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(gx, region.top); ctx.lineTo(gx, region.bottom); ctx.stroke();
+    }
+    ctx.strokeStyle = withAlpha(col, 0.72);
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(gx, region.top);
     ctx.lineTo(gx, region.bottom);
     ctx.stroke();
   });
-
   ctx.restore();
 
-  // Register interactive draggable handles for a and b
   if (rc.handles && onDrag) {
     const hy = clamp(yZero, region.top + 36, region.bottom - 20);
     const pax = mapX(res.a);
@@ -219,7 +206,6 @@ export function drawIntegral(
     palette.primary
   );
 
-  void clockSec;
   if (hover && !rc.activeHandleId) {
     const label = hoveredSlice
       ? `x_mid=${formatNum(hoveredSlice.x, 5)}  f=${formatNum(hoveredSlice.y, 5)}  area=${formatNum(hoveredSlice.y * hoveredSlice.w, 5)}`
@@ -248,14 +234,11 @@ export function drawDerivative(
     for (let i = 0; i < curve.count; i++) {
       const y = curve.points[i * 2 + 1];
       if (!Number.isFinite(y)) continue;
-      if (y < ymin) ymin = y;
-      if (y > ymax) ymax = y;
+      ymin = Math.min(ymin, y);
+      ymax = Math.max(ymax, y);
     }
   }
-  if (ymax - ymin < 1e-6) {
-    ymax += 1;
-    ymin -= 1;
-  }
+  if (ymax - ymin < 1e-6) { ymax += 1; ymin -= 1; }
   const padY = (ymax - ymin) * 0.16;
   const world = applyWorldZoom(xmin0, xmax0, ymin - padY, ymax + padY, view, region);
   const { mapX, mapY, invX, invY } = drawGridAndAxes(ctx, region, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', data.fnName);
@@ -270,8 +253,8 @@ export function drawDerivative(
     const rx = world.xmax;
     const ly = res.centerValue + res.exact * (lx - res.x);
     const ry = res.centerValue + res.exact * (rx - res.x);
-    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = withAlpha(palette.ok, 0.9);
+    ctx.lineWidth = 1.7;
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
     ctx.moveTo(mapX(lx), mapY(ly));
@@ -280,14 +263,13 @@ export function drawDerivative(
     ctx.setLineDash([]);
   }
 
-  // Translucent glass Δx / Δy slope triangle
   const pxL = mapX(f.leftPoint);
   const pyL = mapY(f.leftValue);
   const pxR = mapX(f.rightPoint);
   const pyR = mapY(f.rightValue);
   const triGrad = ctx.createLinearGradient(pxL, pyL, pxR, pyR);
-  triGrad.addColorStop(0, withAlpha(palette.curve, 0.16));
-  triGrad.addColorStop(1, withAlpha(palette.primary, 0.12));
+  triGrad.addColorStop(0, withAlpha(palette.curve, 0.22));
+  triGrad.addColorStop(1, withAlpha(palette.primary, 0.16));
   ctx.fillStyle = triGrad;
   ctx.beginPath();
   ctx.moveTo(pxL, pyL);
@@ -295,34 +277,32 @@ export function drawDerivative(
   ctx.lineTo(pxR, pyR);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = withAlpha(palette.curve, 0.65);
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = withAlpha(palette.curve, 0.72);
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  // Golden glowing secant beam
   const extL = world.xmin;
   const extR = world.xmax;
   if (!palette.isPaper) {
-    ctx.strokeStyle = withAlpha(palette.primary, 0.25);
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = withAlpha(palette.primary, 0.28);
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.moveTo(mapX(extL), mapY(res.centerValue + f.value * (extL - res.x)));
     ctx.lineTo(mapX(extR), mapY(res.centerValue + f.value * (extR - res.x)));
     ctx.stroke();
   }
   ctx.strokeStyle = palette.primary;
-  ctx.lineWidth = 2.1;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.moveTo(mapX(extL), mapY(res.centerValue + f.value * (extL - res.x)));
   ctx.lineTo(mapX(extR), mapY(res.centerValue + f.value * (extR - res.x)));
   ctx.stroke();
 
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
+  drawCurveF64(ctx, curve, mapX, mapY, palette.curve, 2.5, !palette.isPaper);
 
-  drawGlowingPoint(ctx, pxL, pyL, palette.curve, 4.4, palette);
-  drawGlowingPoint(ctx, pxR, pyR, palette.curve, 4.4, palette);
-  drawGlowingPoint(ctx, mapX(res.x), mapY(res.centerValue), palette.primary, 5.4, palette, clockSec);
-
+  drawGlowingPoint(ctx, pxL, pyL, palette.curve, 4.6, palette);
+  drawGlowingPoint(ctx, pxR, pyR, palette.curve, 4.6, palette);
+  drawGlowingPoint(ctx, mapX(res.x), mapY(res.centerValue), palette.primary, 5.6, palette, clockSec);
   ctx.restore();
 
   if (rc.handles && onDrag) {
@@ -394,10 +374,7 @@ export function drawRoot(
       ymax = Math.max(ymax, y);
     }
   }
-  if (ymax - ymin < 1e-6) {
-    ymax += 1;
-    ymin -= 1;
-  }
+  if (ymax - ymin < 1e-6) { ymax += 1; ymin -= 1; }
   const padY = (ymax - ymin) * 0.16;
   const world = applyWorldZoom(xmin0, xmax0, ymin - padY, ymax + padY, view, region);
   const { mapX, mapY, invX, invY } = drawGridAndAxes(ctx, region, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', data.fnName);
@@ -408,48 +385,50 @@ export function drawRoot(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Volumetric cyan light curtain for active bracket
+  // Deep-space volumetric cyan radar curtain for active bracket
   const bx1 = mapX(step.left);
   const bx2 = mapX(step.right);
   const cGrad = ctx.createLinearGradient(0, region.top, 0, region.bottom);
-  cGrad.addColorStop(0, withAlpha(palette.curve, palette.isPaper ? 0.16 : 0.24));
-  cGrad.addColorStop(0.5, withAlpha(palette.curve, palette.isPaper ? 0.08 : 0.10));
-  cGrad.addColorStop(1, withAlpha(palette.curve, palette.isPaper ? 0.16 : 0.22));
+  cGrad.addColorStop(0, withAlpha(palette.curve, palette.isPaper ? 0.18 : 0.28));
+  cGrad.addColorStop(0.5, withAlpha(palette.curve, palette.isPaper ? 0.08 : 0.12));
+  cGrad.addColorStop(1, withAlpha(palette.curve, palette.isPaper ? 0.18 : 0.26));
   ctx.fillStyle = cGrad;
   ctx.fillRect(bx1, region.top, Math.max(2, bx2 - bx1), region.height);
-  ctx.strokeStyle = withAlpha(palette.curve, 0.85);
+
+  ctx.strokeStyle = withAlpha(palette.curve, 0.9);
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(bx1, region.top);
-  ctx.lineTo(bx1, region.bottom);
-  ctx.moveTo(bx2, region.top);
-  ctx.lineTo(bx2, region.bottom);
+  ctx.moveTo(bx1, region.top); ctx.lineTo(bx1, region.bottom);
+  ctx.moveTo(bx2, region.top); ctx.lineTo(bx2, region.bottom);
   ctx.stroke();
 
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
+  // 3-pass plasma curve
+  drawCurveF64(ctx, curve, mapX, mapY, palette.curve, 2.5, !palette.isPaper);
 
-  // Midpoint probe laser
   const mx = mapX(step.mid);
   const my = mapY(clamp(step.fmid, world.ymin, world.ymax));
   ctx.strokeStyle = palette.primary;
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.5;
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
-  ctx.moveTo(mx, my);
-  ctx.lineTo(mx, y0);
+  ctx.moveTo(mx, my); ctx.lineTo(mx, y0);
   ctx.stroke();
   ctx.setLineDash([]);
   drawGlowingPoint(ctx, mx, my, palette.primary, 5.2, palette);
 
-  // Double target-lock pulse reticle on convergence
+  // Double target-lock emerald supernova beacon
   if (idx >= data.steps.length - 1) {
     const rx = mapX(data.response.root);
-    ctx.strokeStyle = withAlpha(palette.ok, 0.85);
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(rx, y0, 12, 0, TAU);
-    ctx.stroke();
-    drawGlowingPoint(ctx, rx, y0, palette.ok, 5, palette, clockSec);
+    ctx.strokeStyle = withAlpha(palette.ok, 0.45);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(rx, region.top); ctx.lineTo(rx, region.bottom); ctx.stroke();
+    ctx.strokeStyle = withAlpha(palette.ok, 0.92);
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(rx, y0, 14, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = withAlpha(palette.ok, 0.42);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(rx, y0, 26, 0, TAU); ctx.stroke();
+    drawGlowingPoint(ctx, rx, y0, palette.ok, 5.4, palette, clockSec);
   }
   ctx.restore();
 
@@ -494,11 +473,8 @@ export function drawExtremum(
       ymax = Math.max(ymax, y);
     }
   }
-  if (ymax - ymin < 1e-6) {
-    ymax += 1;
-    ymin -= 1;
-  }
-  const padY = (ymax - ymin) * 0.14;
+  if (ymax - ymin < 1e-6) { ymax += 1; ymin -= 1; }
+  const padY = (ymax - ymin) * 0.16;
   const world = applyWorldZoom(data.plotMin, data.plotMax, ymin - padY, ymax + padY, view, region);
   const { mapX, mapY, invX, invY } = drawGridAndAxes(ctx, region, world.xmin, world.xmax, world.ymin, world.ymax, palette, 'x', data.fnName);
 
@@ -507,57 +483,74 @@ export function drawExtremum(
   ctx.rect(region.left, region.top, region.width, region.height);
   ctx.clip();
 
-  // Dim discarded region outside [left, right] + illuminate golden corridor
+  // Dim discarded region outside [left, right] + warm golden search corridor
   const bx1 = mapX(step.left);
   const bx2 = mapX(step.right);
-  ctx.fillStyle = withAlpha(palette.ink, palette.isPaper ? 0.08 : 0.24);
+  ctx.fillStyle = withAlpha(palette.isPaper ? palette.ink : '#02050d', palette.isPaper ? 0.08 : 0.34);
   ctx.fillRect(region.left, region.top, Math.max(0, bx1 - region.left), region.height);
   ctx.fillRect(bx2, region.top, Math.max(0, region.right - bx2), region.height);
 
-  const corGrad = ctx.createLinearGradient(0, region.top, 0, region.bottom);
-  corGrad.addColorStop(0, withAlpha(palette.primary, 0.18));
-  corGrad.addColorStop(1, withAlpha(palette.primary, 0.03));
-  ctx.fillStyle = corGrad;
-  ctx.fillRect(bx1, region.top, Math.max(1, bx2 - bx1), region.height);
+  const ox = mapX(step.bestX);
+  const oy = mapY(step.bestF);
 
-  ctx.strokeStyle = withAlpha(palette.primary, 0.72);
-  ctx.lineWidth = 1.4;
+  // Volumetric vertical golden LIGHT-PILLAR BEAM from axis straight onto solar flare (x*, f*)!
+  const beamW = Math.min(54, Math.max(22, region.width * 0.06));
+  const beamTop = Math.min(oy, region.bottom);
+  const beamBot = Math.max(oy, region.bottom);
+  const beamGrad = ctx.createLinearGradient(0, beamTop, 0, beamBot);
+  beamGrad.addColorStop(0, withAlpha(palette.primary, palette.isPaper ? 0.32 : 0.44));
+  beamGrad.addColorStop(0.65, withAlpha(palette.primary, palette.isPaper ? 0.12 : 0.14));
+  beamGrad.addColorStop(1, withAlpha(palette.primary, 0.02));
+  ctx.fillStyle = beamGrad;
   ctx.beginPath();
-  ctx.moveTo(bx1, region.top);
-  ctx.lineTo(bx1, region.bottom);
-  ctx.moveTo(bx2, region.top);
-  ctx.lineTo(bx2, region.bottom);
+  ctx.moveTo(ox - beamW * 0.25, beamTop);
+  ctx.lineTo(ox + beamW * 0.25, beamTop);
+  ctx.lineTo(ox + beamW, beamBot);
+  ctx.lineTo(ox - beamW, beamBot);
+  ctx.closePath();
+  ctx.fill();
+
+  // Full vertical laser spine
+  ctx.strokeStyle = withAlpha(palette.primary, 0.6);
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(ox, region.top); ctx.lineTo(ox, region.bottom); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(region.left, oy); ctx.lineTo(region.right, oy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Bracket walls
+  ctx.strokeStyle = withAlpha(palette.curve, 0.65);
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(bx1, region.top); ctx.lineTo(bx1, region.bottom);
+  ctx.moveTo(bx2, region.top); ctx.lineTo(bx2, region.bottom);
   ctx.stroke();
 
-  drawCurveF64(ctx, curve, mapX, mapY, palette.ink, 2.4, !palette.isPaper);
+  // 3-pass plasma polynomial curve
+  drawCurveF64(ctx, curve, mapX, mapY, palette.curve, 2.5, !palette.isPaper);
 
-  [
-    { x: step.x1, y: step.f1 },
-    { x: step.x2, y: step.f2 }
-  ].forEach((p) => {
+  // Twin golden-ratio probes
+  [{ x: step.x1, y: step.f1 }, { x: step.x2, y: step.f2 }].forEach((p) => {
     if (!Number.isFinite(p.y)) return;
     const px = mapX(p.x);
     const py = mapY(p.y);
-    ctx.strokeStyle = withAlpha(palette.curve, 0.45);
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px, region.bottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
     drawGlowingPoint(ctx, px, py, palette.curve, 4.4, palette);
   });
 
-  const ox = mapX(step.bestX);
-  const oy = mapY(step.bestF);
-  ctx.strokeStyle = withAlpha(palette.ok, 0.65);
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(region.left, oy);
-  ctx.lineTo(region.right, oy);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  drawGlowingPoint(ctx, ox, oy, palette.primary, 5.8, palette, clockSec);
+  // Blazing multi-corona solar flare at (x*, f*)
+  if (!palette.isPaper) {
+    const corona = ctx.createRadialGradient(ox, oy, 2, ox, oy, 48);
+    corona.addColorStop(0, 'rgba(255, 245, 200, 0.92)');
+    corona.addColorStop(0.28, withAlpha(palette.primary, 0.55));
+    corona.addColorStop(0.65, withAlpha(palette.race, 0.16));
+    corona.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath(); ctx.arc(ox, oy, 48, 0, TAU); ctx.fill();
+  }
+  ctx.strokeStyle = withAlpha(palette.primary, 0.85);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(ox, oy, 15, 0, TAU); ctx.stroke();
+  drawGlowingPoint(ctx, ox, oy, palette.primary, 6.2, palette, clockSec);
   ctx.restore();
 
   drawStageBadgeText(
