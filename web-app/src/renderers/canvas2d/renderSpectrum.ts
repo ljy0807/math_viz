@@ -25,20 +25,23 @@ export function drawPi(
 
   const showCircle = method === 'circle' || method === 'race';
   const showLeibniz = method === 'leibniz' || method === 'race';
-  const safeBottom = isMobile ? h - 168 : rc.zen ? h - 136 : h - 226;
-  const safeTop = rc.zen ? 34 : 30;
+  const iL = rc.insetLeft ?? 0;
+  const iR = rc.insetRight ?? 0;
+  const safeBottom = isMobile ? h - 162 : rc.zen ? h - 136 : h - 226;
+  const safeTop = rc.zen ? 64 : 84;
+  const availW = w - iL - iR;
 
   if (showCircle) {
     const cf = res.inscribed[Math.min(frameIndex, res.inscribed.length - 1)];
     const n = cf.n;
-    const panelLeft = 18;
-    const panelRight = isRaceSideBySide ? w * 0.48 : w - 18;
+    const panelLeft = isMobile ? 16 : iL + 16;
+    const panelRight = isRaceSideBySide ? iL + availW * 0.46 : w - iR - 18;
     const panelTop = safeTop + 26;
     const panelBottom = isRaceStacked ? Math.round((safeTop + safeBottom) * 0.5) - 6 : safeBottom;
     const cx = (panelLeft + panelRight) * 0.5 + view.panX * 0.4;
     const cy = (panelTop + panelBottom) * 0.5 + view.panY * 0.4;
-    const baseR = Math.min((panelRight - panelLeft) * 0.37, (panelBottom - panelTop) * 0.44);
-    const radius = clamp(baseR * view.zoom, 36, Math.min(w, h) * 0.85);
+    const baseR = Math.min((panelRight - panelLeft) * 0.37, (panelBottom - panelTop) * 0.43);
+    const radius = clamp(baseR * view.zoom, 36, Math.min(availW, h) * 0.85);
 
     ctx.save();
     if (!palette.isPaper) {
@@ -107,7 +110,23 @@ export function drawPi(
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius); ctx.stroke();
     }
 
+    // Precision astronomical degree dial ticks around the unit circle
+    ctx.strokeStyle = withAlpha(palette.curve, palette.isPaper ? 0.25 : 0.32);
+    for (let deg = 0; deg < 72; deg++) {
+      const a = (deg * TAU) / 72;
+      const major = deg % 6 === 0;
+      ctx.lineWidth = major ? 1.4 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (radius + 4), cy + Math.sin(a) * (radius + 4));
+      ctx.lineTo(cx + Math.cos(a) * (radius + (major ? 11 : 7)), cy + Math.sin(a) * (radius + (major ? 11 : 7)));
+      ctx.stroke();
+    }
+
     drawGlowingPoint(ctx, cx, cy, palette.ink, 3.2, palette);
+
+    // Traveling glowing perimeter photon bead along the circumscribed circle
+    const orbAng = -Math.PI / 2 + (clockSec * 0.85) % TAU;
+    drawGlowingPoint(ctx, cx + Math.cos(orbAng) * radius, cy + Math.sin(orbAng) * radius, palette.curve, 3.2, palette);
 
     if (n <= 48) {
       for (let i = 0; i < n; i++) {
@@ -117,60 +136,83 @@ export function drawPi(
       }
     }
 
+    // Circular Refractive Glass Optical Loupe Lens magnifying chord-arc gap ε
     if (!isMobile) {
-      const magW = 118;
-      const magH = 84;
-      const mx = panelLeft + 8;
-      const my = safeTop + 26;
+      const loupeR = 46;
+      const lx = panelLeft + loupeR + 10;
+      const ly = safeTop + loupeR + 28;
       const apexX = cx;
       const apexY = cy - radius;
       ctx.save();
-      ctx.strokeStyle = withAlpha(palette.curve, 0.28);
+      ctx.strokeStyle = withAlpha(palette.curve, 0.34);
       ctx.setLineDash([3, 4]);
       ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(mx + magW, my + 24); ctx.lineTo(apexX, apexY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(lx + loupeR * 0.72, ly - loupeR * 0.35); ctx.lineTo(apexX, apexY); ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
       ctx.save();
-      ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.92)' : 'rgba(7,16,34,0.88)';
-      ctx.strokeStyle = palette.gridMajor;
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.roundRect(mx, my, magW, magH, 8); ctx.fill(); ctx.stroke(); ctx.clip();
+      ctx.beginPath(); ctx.arc(lx, ly, loupeR, 0, TAU);
+      ctx.fillStyle = palette.isPaper ? 'rgba(255,255,255,0.94)' : 'rgba(6,15,34,0.9)';
+      ctx.fill();
+      ctx.clip();
 
-      const sagittaRatio = clamp((1 - Math.cos(Math.PI / n)) * 520, 2.5, 28);
-      const midY = my + 26;
-      ctx.strokeStyle = palette.curve; ctx.lineWidth = 1.9;
+      const sagittaRatio = clamp((1 - Math.cos(Math.PI / n)) * 420, 2.5, 16);
+      const midY = ly - 14;
+      ctx.strokeStyle = palette.curve; ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.moveTo(mx - 4, midY + sagittaRatio);
-      ctx.quadraticCurveTo(mx + magW * 0.5, midY - sagittaRatio * 0.85, mx + magW + 4, midY + sagittaRatio);
+      ctx.moveTo(lx - loupeR, midY + sagittaRatio);
+      ctx.quadraticCurveTo(lx, midY - sagittaRatio * 0.9, lx + loupeR, midY + sagittaRatio);
       ctx.stroke();
 
-      ctx.strokeStyle = palette.primary; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(mx + 8, midY + sagittaRatio * 0.9); ctx.lineTo(mx + magW - 8, midY + sagittaRatio * 0.9); ctx.stroke();
+      ctx.strokeStyle = palette.primary; ctx.lineWidth = 2.3;
+      ctx.beginPath(); ctx.moveTo(lx - loupeR + 6, midY + sagittaRatio * 0.9); ctx.lineTo(lx + loupeR - 6, midY + sagittaRatio * 0.9); ctx.stroke();
+
+      // Refractive lens sheen
+      const sheen = ctx.createRadialGradient(lx - 14, ly - 18, 2, lx, ly, loupeR);
+      sheen.addColorStop(0, palette.isPaper ? 'rgba(255,255,255,0.65)' : 'rgba(130,220,255,0.18)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sheen; ctx.fillRect(lx - loupeR, ly - loupeR, loupeR * 2, loupeR * 2);
 
       ctx.fillStyle = palette.inkMuted;
-      ctx.font = '500 9.5px "Manrope", sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText('弦弧放大镜', mx + 9, my + magH - 22);
-      ctx.font = '500 9.5px "JetBrains Mono", monospace'; ctx.fillStyle = palette.primary;
-      ctx.fillText(`ε=${formatNum(cf.absError, 2)}`, mx + 9, my + magH - 9);
+      ctx.font = '500 8.5px "Manrope", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('弦弧放大镜', lx, ly + 19);
+      ctx.font = '600 9.5px "JetBrains Mono", monospace'; ctx.fillStyle = palette.primary;
+      ctx.fillText(`ε=${formatNum(cf.absError, 2)}`, lx, ly + 31);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = withAlpha(palette.curve, 0.72);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(lx, ly, loupeR, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = withAlpha(palette.primary, 0.35);
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(lx, ly, loupeR + 4, 0, TAU); ctx.stroke();
       ctx.restore();
     }
 
-    drawStageBadgeText(ctx, `割圆术 · 内接正 ${n} 边形  π ≈ ${formatNum(cf.value, 9)}`, panelLeft + 8, safeTop, palette.primary);
+    drawStageBadgeText(
+      ctx,
+      isMobile
+        ? `正 ${n} 边形  π≈${formatNum(cf.value, 5)}`
+        : `割圆术 · 内接正 ${n} 边形  π ≈ ${formatNum(cf.value, 9)}`,
+      panelLeft + (isMobile ? 0 : 8),
+      safeTop - (isMobile ? 10 : 0),
+      palette.primary
+    );
     ctx.restore();
   }
 
   if (showLeibniz) {
     const lfIdx = Math.min(frameIndex, res.leibniz.length - 1);
-    const fullRegion = getSafePlotRegion(w, h, rc.zen);
+    const fullRegion = getSafePlotRegion(w, h, rc.zen, iL, iR);
     const region = isRaceSideBySide
       ? {
-          left: Math.round(w * 0.515),
-          right: w - 30,
+          left: Math.round(iL + availW * 0.50),
+          right: w - iR - 26,
           top: fullRegion.top,
           bottom: fullRegion.bottom,
-          width: Math.max(200, w - 30 - Math.round(w * 0.515)),
+          width: Math.max(200, w - iR - 26 - Math.round(iL + availW * 0.50)),
           height: Math.max(170, fullRegion.bottom - fullRegion.top)
         }
       : isRaceStacked
@@ -186,7 +228,7 @@ export function drawPi(
 
     if (isRaceSideBySide) {
       ctx.strokeStyle = palette.gridMajor; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(Math.round(w * 0.49), region.top); ctx.lineTo(Math.round(w * 0.49), region.bottom); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(Math.round(iL + availW * 0.475), region.top); ctx.lineTo(Math.round(iL + availW * 0.475), region.bottom); ctx.stroke();
     }
 
     const ref = res.exactPi;
@@ -272,7 +314,7 @@ export function drawPi(
 export function drawE(rc: RenderContext, res: EBatchResponse): void {
   const { ctx, w, h, palette, frameIndex, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const region = getSafePlotRegion(w, h, rc.zen);
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const frames = res.frames;
   const activeIdx = Math.min(frameIndex, frames.length - 1);
   const ymin = 1.85;

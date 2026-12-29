@@ -48,7 +48,7 @@ export function drawIntegral(
 ): void {
   const { ctx, w, h, palette, frameIndex, view, hover } = rc;
   drawBackground(ctx, w, h, palette);
-  const region = getSafePlotRegion(w, h, rc.zen);
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const res = data.response;
   const raceItem = res.race[Math.min(frameIndex, res.race.length - 1)];
   const slices = raceItem.slices;
@@ -95,13 +95,19 @@ export function drawIntegral(
 
     const col = s.y >= 0 ? palette.primary : palette.race;
     const grad = ctx.createLinearGradient(0, s.y >= 0 ? top : yZero, 0, s.y >= 0 ? yZero : top + rectH);
-    grad.addColorStop(0, withAlpha(col, isHovered ? 0.54 : palette.isPaper ? 0.24 : 0.36));
-    grad.addColorStop(1, withAlpha(col, isHovered ? 0.16 : 0.05));
+    grad.addColorStop(0, withAlpha(col, isHovered ? 0.62 : palette.isPaper ? 0.28 : 0.44));
+    grad.addColorStop(0.55, withAlpha(col, isHovered ? 0.28 : 0.16));
+    grad.addColorStop(1, withAlpha(col, isHovered ? 0.14 : 0.04));
     ctx.fillStyle = grad;
     ctx.fillRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
     ctx.strokeStyle = withAlpha(col, isHovered ? 0.98 : 0.72);
     ctx.lineWidth = isHovered ? 1.8 : 1;
     ctx.strokeRect(x0 + 0.5, top, Math.max(0.8, x1 - x0 - 1), rectH);
+    // Specular meniscus cap at the top edge of every luminous glass prism
+    if (!palette.isPaper) {
+      ctx.fillStyle = withAlpha('#FFFFFF', isHovered ? 0.85 : 0.52);
+      ctx.fillRect(x0 + 1, s.y >= 0 ? top : top + rectH - 2, Math.max(0.5, x1 - x0 - 2), 2);
+    }
   }
 
   if (data.race && curve && curve.count >= 3) {
@@ -222,7 +228,7 @@ export function drawDerivative(
 ): void {
   const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const region = getSafePlotRegion(w, h, rc.zen);
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const res = data.response;
   const f = res.frames[Math.min(frameIndex, res.frames.length - 1)];
 
@@ -351,7 +357,7 @@ export function drawRoot(
 ): void {
   const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const region = getSafePlotRegion(w, h, rc.zen);
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const idx = Math.min(frameIndex, data.steps.length - 1);
   const step = data.steps[idx];
 
@@ -459,7 +465,7 @@ export function drawExtremum(
 ): void {
   const { ctx, w, h, palette, frameIndex, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const region = getSafePlotRegion(w, h, rc.zen);
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const idx = Math.min(frameIndex, data.steps.length - 1);
   const step = data.steps[idx];
 

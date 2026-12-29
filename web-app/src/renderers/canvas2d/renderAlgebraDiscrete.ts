@@ -35,7 +35,7 @@ export function drawLinear2D(
   const step = data.steps[Math.min(frameIndex, data.steps.length - 1)];
 
   if (res.n === 2 && data.viewMode !== 'elim') {
-    const region = getSafePlotRegion(w, h, rc.zen);
+    const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
     const sx = res.x[0];
     const sy = res.x[1];
     const span = Math.max(4, Math.abs(sx) * 1.8 + 2, Math.abs(sy) * 1.8 + 2);
@@ -80,12 +80,12 @@ export function drawLinear2D(
 
   const n = res.n;
   const cols = n + 1;
-  const area = getSafePlotRegion(w, h, rc.zen);
+  const area = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const cellW = Math.min(118, Math.floor((area.width - 96) / cols));
   const cellH = Math.min(64, Math.floor((area.height - 96) / n));
   const gridW = cellW * cols + 14;
   const gridH = cellH * n;
-  const gx = (w - gridW) * 0.5;
+  const gx = (area.left + area.right - gridW) * 0.5;
   const gy = (area.top + area.bottom - gridH) * 0.5;
 
   const phaseNames: Record<string, string> = {
@@ -182,12 +182,13 @@ export function drawQuadratic(
   const { ctx, w, h, palette, view, hover, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
   const res = data.response;
-  const region = getSafePlotRegion(w, h, rc.zen);
-  const dual = data.viewMode === 'both' && data.canPlotParabola && w >= 720;
+  const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
+  const dual = data.viewMode === 'both' && data.canPlotParabola && (w - (rc.insetLeft ?? 0) - (rc.insetRight ?? 0)) >= 680;
+  const midSplitX = Math.round(((rc.insetLeft ?? 0) + (w - (rc.insetRight ?? 0))) * 0.5);
 
   if ((data.viewMode === 'parabola' || dual) && data.canPlotParabola) {
     const pRegion = dual
-      ? { ...region, right: Math.round(w * 0.5 - 18), width: Math.round(w * 0.5 - 18) - region.left }
+      ? { ...region, right: midSplitX - 18, width: midSplitX - 18 - region.left }
       : region;
     let ymin = 0;
     let ymax = 0;
@@ -254,7 +255,7 @@ export function drawQuadratic(
   // Celestial Complex Plane ℂ Astrolabe
   if (data.viewMode === 'complex' || dual || !data.canPlotParabola) {
     const cRegion = dual
-      ? { ...region, left: Math.round(w * 0.5 + 18), width: region.right - Math.round(w * 0.5 + 18) }
+      ? { ...region, left: midSplitX + 24, width: region.right - (midSplitX + 24) }
       : region;
     const ext = Math.max(2, Math.abs(res.re1) * 1.4, Math.abs(res.re2) * 1.4, Math.abs(res.im1) * 1.4);
     const { mapX, mapY } = drawGridAndAxes(ctx, cRegion, -ext, ext, -ext, ext, palette, 'Re', 'Im');
@@ -341,7 +342,7 @@ export function drawMatrix2D(
   const step = data.steps[Math.min(frameIndex, data.steps.length - 1)];
 
   if (res.rows === 2 && res.cols === 2 && data.viewMode === 'geom') {
-    const region = getSafePlotRegion(w, h, rc.zen);
+    const region = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
     const vals = res.values.map(Number);
     const finite = vals.every(Number.isFinite);
     if (finite) {
@@ -362,8 +363,16 @@ export function drawMatrix2D(
       ctx.rect(region.left, region.top, region.width, region.height);
       ctx.clip();
 
-      // Cosmic emerald edge-to-edge warped space-time lattice
+      // Ghosted orthogonal original reference grid behind warped space-time lattice
       const range = Math.ceil(maxAbs) + 4;
+      ctx.strokeStyle = withAlpha(palette.ink, palette.isPaper ? 0.05 : 0.06);
+      ctx.lineWidth = 1;
+      for (let k = -range; k <= range; k++) {
+        ctx.beginPath(); ctx.moveTo(mapX(k), region.top); ctx.lineTo(mapX(k), region.bottom); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(region.left, mapY(k)); ctx.lineTo(region.right, mapY(k)); ctx.stroke();
+      }
+
+      // Cosmic emerald edge-to-edge warped space-time lattice
       const latCol = palette.isPaper ? palette.curve : palette.ok;
       if (!palette.isPaper) {
         ctx.strokeStyle = withAlpha(latCol, 0.14);
@@ -446,14 +455,14 @@ export function drawMatrix2D(
   }
 
   // Exact Decimal Matrix Step Grid (2..6 order)
-  const area = getSafePlotRegion(w, h, rc.zen);
+  const area = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const rows = res.rows;
   const cols = res.cols;
   const cellW = Math.min(130, Math.floor((area.width - 40) / cols));
   const cellH = Math.min(62, Math.floor((area.height - 130) / rows));
   const gridW = cellW * cols;
   const gridH = cellH * rows;
-  const gx = (w - gridW) * 0.5;
+  const gx = (area.left + area.right - gridW) * 0.5;
   const gy = area.top + 38;
   const snap = step.snapshot && step.snapshot.length === rows * cols ? step.snapshot : res.values;
 
@@ -498,10 +507,10 @@ function evalCubicBezier(p0: number, p1: number, p2: number, p3: number, t: numb
 export function drawBase(rc: RenderContext, res: RadixBatchResponse): void {
   const { ctx, w, h, palette, frameIndex, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const area = getSafePlotRegion(w, h, rc.zen);
+  const area = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const decLen = res.decodeSteps.length;
   const inDecode = frameIndex < decLen;
-  const midX = w * 0.5;
+  const midX = (area.left + area.right) * 0.5;
   const midY = (area.top + area.bottom - 38) * 0.5 + 8;
 
   drawStageBadgeText(
@@ -629,7 +638,7 @@ export function drawHighPrecision(
 ): void {
   const { ctx, w, h, palette, frameIndex, clockSec } = rc;
   drawBackground(ctx, w, h, palette);
-  const area = getSafePlotRegion(w, h, rc.zen);
+  const area = getSafePlotRegion(w, h, rc.zen, rc.insetLeft ?? 0, rc.insetRight ?? 0);
   const res = data.response;
   const activeStep = data.steps[Math.min(frameIndex, data.steps.length - 1)];
   const fmtLong = (s: string) => (s.length > 42 ? s.slice(0, 22) + ' … ' + s.slice(-15) : s);

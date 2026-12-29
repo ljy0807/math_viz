@@ -43,18 +43,20 @@ export interface RenderContext {
   view: ViewTransform;
   hover: HoverPoint | null;
   zen: boolean;
+  insetLeft?: number;
+  insetRight?: number;
   handles?: InteractiveHandle[];
   activeHandleId?: string | null;
   onCursorReadout?: (text: string | null) => void;
 }
 
-export function getSafePlotRegion(w: number, h: number, zen: boolean): PlotRegion {
+export function getSafePlotRegion(w: number, h: number, zen: boolean, insetLeft = 0, insetRight = 0): PlotRegion {
   const isMobile = w < 640;
-  const top = zen ? 56 : 50;
+  const top = zen ? 72 : 92;
   // Clean clearance for oversized bottom-left readout, bottom glowing timeline bar & convergence chart
-  const bottom = isMobile ? 168 : zen ? 136 : 226;
-  const left = Math.max(isMobile ? 44 : 58, Math.round(w * 0.068));
-  const right = Math.max(left + 180, w - (isMobile ? 16 : zen ? 34 : 30));
+  const bottom = isMobile ? 162 : zen ? 136 : 226;
+  const left = isMobile ? 44 : Math.max(58, insetLeft + 52);
+  const right = isMobile ? w - 16 : Math.max(left + 180, w - insetRight - 30);
   return {
     left,
     right,
@@ -91,8 +93,9 @@ export function applyWorldZoom(
 export function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number, palette: PaletteColors): void {
   if (palette.isPaper) {
     const g = ctx.createRadialGradient(w * 0.45, h * 0.35, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-    g.addColorStop(0, '#FFFEFA');
-    g.addColorStop(1, '#F1ECE0');
+    g.addColorStop(0, 'rgba(255, 254, 250, 0.72)');
+    g.addColorStop(1, 'rgba(241, 236, 224, 0.82)');
+    ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(17, 24, 39, 0.05)';
@@ -104,48 +107,21 @@ export function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: numb
     return;
   }
 
-  // Deep-Space Sapphire nebula radial field
-  const g = ctx.createRadialGradient(w * 0.48, h * 0.38, 24, w * 0.5, h * 0.48, Math.max(w, h) * 0.82);
-  g.addColorStop(0, '#0D2042');
-  g.addColorStop(0.45, '#071228');
-  g.addColorStop(1, '#040814');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
+  // Transparent clear so live WebGL2 NebulaBackdrop gleams seamlessly behind the math artwork!
+  ctx.clearRect(0, 0, w, h);
 
-  // Subtle corner aurora tint
-  const gGold = ctx.createRadialGradient(w * 0.86, h * 0.14, 10, w * 0.86, h * 0.14, w * 0.42);
-  gGold.addColorStop(0, 'rgba(92, 225, 255, 0.065)');
-  gGold.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gGold;
-  ctx.fillRect(0, 0, w, h);
-
-  const gRose = ctx.createRadialGradient(w * 0.14, h * 0.82, 10, w * 0.14, h * 0.82, w * 0.42);
-  gRose.addColorStop(0, 'rgba(122, 86, 224, 0.075)');
-  gRose.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gRose;
-  ctx.fillRect(0, 0, w, h);
-
-  // Faint astrolabe outer compass ring
+  // Subtle translucent astrolabe calibration overlay + soft corner framing depth
   ctx.save();
-  ctx.strokeStyle = 'rgba(164, 208, 255, 0.05)';
+  ctx.strokeStyle = 'rgba(164, 214, 255, 0.055)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.arc(w * 0.5, h * 0.46, Math.min(w, h) * 0.46, 0, Math.PI * 2);
+  ctx.arc(w * 0.46, h * 0.46, Math.min(w, h) * 0.46, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([2, 8]);
+  ctx.setLineDash([2, 10]);
   ctx.beginPath();
-  ctx.arc(w * 0.5, h * 0.46, Math.min(w, h) * 0.34, 0, Math.PI * 2);
+  ctx.arc(w * 0.46, h * 0.46, Math.min(w, h) * 0.35, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
-
-  // Deterministic subtle starfield sparkles
-  for (let i = 0; i < 64; i++) {
-    const sx = ((i * 197.3 + 23) % 1000) / 1000 * w;
-    const sy = ((i * 353.7 + 71) % 1000) / 1000 * h;
-    const sr = i % 11 === 0 ? 1.35 : 0.75;
-    ctx.fillStyle = i % 7 === 0 ? 'rgba(255, 219, 158, 0.28)' : 'rgba(195, 226, 255, 0.22)';
-    ctx.fillRect(sx, sy, sr, sr);
-  }
   ctx.restore();
 }
 
@@ -334,11 +310,11 @@ export function drawGlowingPoint(
     ctx.fill();
   }
   if (pulsePhase !== undefined) {
-    const ringT = (pulsePhase % 2.0) / 2.0;
+    const ringT = (((pulsePhase % 2.0) + 2.0) % 2.0) / 2.0;
     ctx.strokeStyle = withAlpha(color, (1 - ringT) * 0.82);
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(px, py, radius + ringT * 24, 0, Math.PI * 2);
+    ctx.arc(px, py, Math.max(0.5, radius + ringT * 24), 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.fillStyle = palette.isPaper ? color : '#FFFDF5';

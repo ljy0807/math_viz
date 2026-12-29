@@ -28,15 +28,19 @@ import { LAB_META, LAB_ORDER, SECTORS } from '../data/labs';
 import { buildLabModel, type ComputedLabModel } from '../engine/modelBuilder';
 import { drawLabStage } from '../renderers/canvas2d';
 import type { HoverPoint, InteractiveHandle, ViewTransform } from '../renderers/canvas2d/primitives';
+import { NebulaBackdrop } from '../renderers/webgl/NebulaBackdrop';
 import { ThreeStage, type ThreeMode } from '../renderers/webgl/ThreeStage';
 import type {
   BigBatchResponse,
   BigIntStep,
   EBatchResponse,
+  IntegralBatchResponse,
   LabId,
   LabParams,
   LinearBatchResponse,
   MatrixBatchResponse,
+  PiBatchResponse,
+  QuadraticBatchResponse,
   SectorId,
   ThemeMode,
   WasmTelemetry
@@ -104,6 +108,13 @@ function hasPartialNumericInput(labId: LabId, params: LabParams): boolean {
   return false;
 }
 
+/**
+ * Act III · Full-Bleed Spatial VisionOS Mathematical Observatory
+ * - Edge-to-edge full-screen stage (1 active WebGL2 context: ThreeStage OR NebulaBackdrop)
+ * - Floating top glass capsules, sleek 56px→196px collapsible left symbol dock, floating right controls
+ * - 7 Cinema 3D modes (linear3d, matrix3d, e3d, high3d, integral3d, quadratic3d, pi3d)
+ * - Dynamic aperture offset so every plot/sculpture centers cleanly between open floating HUD panels
+ */
 export function LabWorkspace({
   labId,
   params,
@@ -130,8 +141,10 @@ export function LabWorkspace({
   const prevLabRef = useRef<LabId>(labId);
   const lastValidModelRef = useRef<ComputedLabModel | null>(null);
 
-  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1280);
-  const [controlsOpen, setControlsOpen] = useState(() => window.innerWidth >= 960);
+  const [viewportW, setViewportW] = useState(() => window.innerWidth);
+  const [railExpanded, setRailExpanded] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(() => window.innerWidth >= 1024);
   const [chartOpen, setChartOpen] = useState(true);
   const [zen, setZen] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
@@ -140,7 +153,10 @@ export function LabWorkspace({
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const [prefer3D, setPrefer3D] = useState<Record<string, boolean>>({
     e: true,
-    high: true
+    high: true,
+    integral: false,
+    quadratic: false,
+    pi: false
   });
 
   const [frameIndex, setFrameIndex] = useState(0);
@@ -151,6 +167,12 @@ export function LabWorkspace({
   const [view, setView] = useState<ViewTransform>({ panX: 0, panY: 0, zoom: 1 });
   const [hover, setHover] = useState<HoverPoint | null>(null);
   const [replayNonce, setReplayNonce] = useState(0);
+
+  useEffect(() => {
+    const onResize = () => setViewportW(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   if (prevLabRef.current !== labId) {
     prevLabRef.current = labId;
@@ -178,13 +200,24 @@ export function LabWorkspace({
     return readPalette();
   }, [theme]);
 
-  const supports3DToggle = labId === 'e' || labId === 'high';
+  const isDesktop = viewportW >= 1024;
+  const isWideRail = viewportW >= 1280;
+  const insetLeft = zen || !isWideRail ? 0 : railExpanded ? 210 : 72;
+  const insetRight = zen || !isDesktop || !controlsOpen ? 0 : 322;
+  const stageOffsetX = (insetLeft - insetRight) * 0.5;
+
+  const supports3DToggle =
+    labId === 'e' || labId === 'high' || labId === 'integral' || labId === 'quadratic' || labId === 'pi';
+
   const threeMode: ThreeMode | null = useMemo(() => {
     if (model.error) return null;
     if (labId === 'linear' && params.linear.n === 3 && params.linear.viewMode === '3d') return 'linear3d';
     if (labId === 'matrix' && params.matrix.n === 3 && params.matrix.viewMode === 'geom') return 'matrix3d';
     if (labId === 'e' && prefer3D.e) return 'e3d';
     if (labId === 'high' && prefer3D.high) return 'high3d';
+    if (labId === 'integral' && prefer3D.integral) return 'integral3d';
+    if (labId === 'quadratic' && prefer3D.quadratic) return 'quadratic3d';
+    if (labId === 'pi' && prefer3D.pi) return 'pi3d';
     return null;
   }, [labId, model.error, params.linear.n, params.linear.viewMode, params.matrix.n, params.matrix.viewMode, prefer3D]);
   const useThree = threeMode !== null;
@@ -252,7 +285,7 @@ export function LabWorkspace({
     const tick = (now: number) => {
       if (now - lastEmit >= 33) {
         lastEmit = now;
-        setClockSec((now - t0) * 0.001);
+        setClockSec(Math.max(0, (now - t0) * 0.001));
       }
       raf = requestAnimationFrame(tick);
     };
@@ -341,7 +374,7 @@ export function LabWorkspace({
       drawLabStage(
         {
           ctx, w, h, palette, frameIndex, frameCount: model.frameCount, animPhase, clockSec,
-          view, hover, zen, handles, activeHandleId: activeHandleRef.current?.id ?? null
+          view, hover, zen, insetLeft, insetRight, handles, activeHandleId: activeHandleRef.current?.id ?? null
         },
         model,
         handleLivePatch
@@ -353,7 +386,7 @@ export function LabWorkspace({
     const ro = new ResizeObserver(render);
     ro.observe(wrap);
     return () => ro.disconnect();
-  }, [useThree, palette, frameIndex, animPhase, clockSec, view, hover, zen, model, handleLivePatch]);
+  }, [useThree, palette, frameIndex, animPhase, clockSec, view, hover, zen, insetLeft, insetRight, model, handleLivePatch]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -419,25 +452,114 @@ export function LabWorkspace({
   const matrixRes = (model.data as { response?: MatrixBatchResponse } | null)?.response;
   const eRes = (model.data as EBatchResponse | null) ?? undefined;
   const highRes = (model.data as { response: BigBatchResponse; steps: BigIntStep[]; expression: string } | null) ?? undefined;
+  const integralRes = (model.data as { response?: IntegralBatchResponse } | null)?.response;
+  const quadRes = (model.data as { response?: QuadraticBatchResponse } | null)?.response;
+  const piRes = (model.data as { response?: PiBatchResponse } | null)?.response;
 
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden text-[var(--ink)]">
+    <div ref={stageWrapRef} className="fixed inset-0 h-screen w-screen overflow-hidden text-[var(--ink)]">
+      {/* Static fallback gradient beneath WebGL */}
       <div className="cosmic-backdrop" aria-hidden="true" />
-      <div className="cosmic-aurora cosmic-aurora-a" aria-hidden="true" />
-      <div className="cosmic-aurora cosmic-aurora-b" aria-hidden="true" />
 
-      {/* 54px Observatory Top Command Bar */}
-      <header className="relative z-30 flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-glass)] px-3 backdrop-blur-md md:px-4">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* 100% Full-Bleed Live Stage: Strictly 1 Active WebGL2 Context */}
+      <div
+        className="fixed inset-0 z-0"
+        onDoubleClick={() => {
+          setView({ panX: 0, panY: 0, zoom: 1 });
+          onToast('视角已复位');
+        }}
+      >
+        {useThree && threeMode ? (
+          <ThreeStage
+            mode={threeMode}
+            linearData={threeMode === 'linear3d' ? linearRes : undefined}
+            matrixData={threeMode === 'matrix3d' ? matrixRes : undefined}
+            eData={threeMode === 'e3d' ? eRes : undefined}
+            eActiveIndex={frameIndex}
+            highData={threeMode === 'high3d' ? highRes : undefined}
+            highActiveIndex={frameIndex}
+            integralData={
+              threeMode === 'integral3d' && integralRes
+                ? { response: integralRes, curve: model.curve, activeIndex: frameIndex }
+                : undefined
+            }
+            quadraticData={
+              threeMode === 'quadratic3d' && quadRes
+                ? { response: quadRes, curve: model.curve }
+                : undefined
+            }
+            piData={
+              threeMode === 'pi3d' && piRes
+                ? { response: piRes, activeIndex: frameIndex }
+                : undefined
+            }
+            morphT={animPhase}
+            palette={palette}
+            stageOffsetX={stageOffsetX}
+            canvasRefOut={(el) => { threeCanvasRef.current = el; }}
+          />
+        ) : (
+          <>
+            <NebulaBackdrop theme={theme} accentHex={SECTOR_ACCENTS[meta.sector]} />
+            <canvas
+              ref={canvasRef}
+              id="stageCanvas"
+              className="fixed inset-0 z-[1] block h-full w-full"
+              style={{ cursor: hoverCursor }}
+              onPointerDown={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+                const hit = findHitHandle(px, py);
+                if (hit) {
+                  activeHandleRef.current = hit;
+                  setHoverCursor(hit.cursor);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  return;
+                }
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY, panX: view.panX, panY: view.panY };
+                setHoverCursor('grabbing');
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+                setHover({ px, py });
+                if (activeHandleRef.current) { activeHandleRef.current.onDrag(px, py); return; }
+                if (dragRef.current.active) {
+                  setView((v) => ({
+                    ...v,
+                    panX: dragRef.current.panX + (e.clientX - dragRef.current.x),
+                    panY: dragRef.current.panY + (e.clientY - dragRef.current.y)
+                  }));
+                  return;
+                }
+                const hit = findHitHandle(px, py);
+                setHoverCursor(hit ? hit.cursor : 'grab');
+              }}
+              onPointerUp={() => { activeHandleRef.current = null; dragRef.current.active = false; setHoverCursor('grab'); }}
+              onPointerLeave={() => { activeHandleRef.current = null; dragRef.current.active = false; setHover(null); setHoverCursor('grab'); }}
+            />
+          </>
+        )}
+      </div>
+
+      {/* Floating Borderless Top Glass Command Capsules (cosmos bleeds to y = 0!) */}
+      <header className="pointer-events-none fixed left-0 right-0 top-0 z-40 flex h-[62px] items-center justify-between gap-2 px-3 md:px-3.5">
+        <div className="liquid-glass pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-2xl px-2 py-1.5">
           {!zen && (
             <button
               type="button"
               id="railToggle"
-              onClick={() => setRailOpen((o) => !o)}
-              aria-label={railOpen ? '收起星轨导航' : '展开星轨导航'}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--signal-primary)] hover:text-[var(--ink)] transition-colors"
+              onClick={() => {
+                if (isWideRail) setRailExpanded((o) => !o);
+                else setMobileRailOpen((o) => !o);
+              }}
+              aria-label={railExpanded ? '收起星轨导航' : '展开星轨导航'}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
             >
-              {railOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
+              {railExpanded ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
             </button>
           )}
           <button
@@ -445,7 +567,7 @@ export function LabWorkspace({
             id="backToAtlas"
             onClick={onBackToAtlas}
             aria-label="返回实验总览"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2 text-[12px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">星图</span>
@@ -458,7 +580,7 @@ export function LabWorkspace({
               causeRef.current = 'switch';
               onSelectLab(e.target.value as LabId);
             }}
-            className="h-8 max-w-[160px] truncate rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-[12.5px] font-semibold text-[var(--ink)] focus:border-[var(--signal-primary)] focus:outline-none sm:max-w-[215px]"
+            className="h-8 max-w-[148px] truncate rounded-xl border border-[var(--border)] bg-[var(--surface-input)] px-2 text-[12.5px] font-semibold text-[var(--ink)] focus:border-[var(--signal-primary)] focus:outline-none sm:max-w-[200px]"
           >
             {LAB_ORDER.map((id) => (
               <option key={id} value={id}>
@@ -467,18 +589,18 @@ export function LabWorkspace({
             ))}
           </select>
 
-          <h1 className="hidden truncate text-[13.5px] font-bold text-[var(--ink)] lg:inline">
+          <h1 className="hidden truncate pr-2 text-[13px] font-bold text-[var(--ink)] lg:inline">
             {meta.title}
           </h1>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="liquid-glass pointer-events-auto flex shrink-0 items-center gap-1 rounded-2xl px-2 py-1.5">
           <button
             type="button"
             id="openInspector"
             onClick={onOpenInspector}
             title="点击查看完整 C++ WASM 原生证据与构建指纹"
-            className="hidden h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] hover:border-[var(--signal-ok)]/60 transition-colors md:inline-flex"
+            className="hidden h-8 items-center gap-2 rounded-xl px-2.5 text-[11px] hover:bg-[var(--surface-elevated)] transition-colors md:inline-flex"
           >
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--signal-ok)] live-dot" />
             <Cpu className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
@@ -501,11 +623,10 @@ export function LabWorkspace({
               onToast(next ? '已开启五声音阶谐振音效' : '已静音音效');
             }}
             aria-label={soundOn ? '关闭音效' : '开启谐振音效'}
-            title={soundOn ? '关闭谐振音效' : '开启谐振音效'}
-            className={`grid h-8 w-8 place-items-center rounded-lg border transition-colors ${
+            className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
               soundOn
-                ? 'border-[var(--signal-primary)] bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
+                : 'text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]'
             }`}
           >
             {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
@@ -516,7 +637,7 @@ export function LabWorkspace({
             id="themeToggle"
             onClick={onToggleTheme}
             aria-label="切换暗曜石或浅色手稿主题"
-            className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+            className="grid h-8 w-8 place-items-center rounded-xl text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
           >
             {theme === 'obsidian' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
@@ -527,14 +648,14 @@ export function LabWorkspace({
               id="exportMenuBtn"
               onClick={() => setExportOpen((o) => !o)}
               aria-label="导出图像或数据"
-              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+              className="grid h-8 w-8 place-items-center rounded-xl text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
             </button>
             {exportOpen && (
               <div
                 onMouseLeave={() => setExportOpen(false)}
-                className="hud-panel absolute right-0 top-10 z-50 flex w-36 flex-col gap-1 rounded-xl p-1.5"
+                className="liquid-glass absolute right-0 top-10 z-50 flex w-36 flex-col gap-1 rounded-xl p-1.5"
               >
                 <button
                   type="button"
@@ -578,10 +699,10 @@ export function LabWorkspace({
             id="zenToggle"
             onClick={() => setZen((z) => !z)}
             title={zen ? '退出答辩演示禅模式 (P / Esc)' : '进入答辩演示禅模式 (P)'}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium transition-colors ${
               zen
-                ? 'border-[var(--signal-primary)] bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
+                ? 'bg-[var(--signal-primary-soft)] text-[var(--signal-primary)]'
+                : 'text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]'
             }`}
           >
             {zen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -594,7 +715,7 @@ export function LabWorkspace({
               id="controlsToggle"
               onClick={() => setControlsOpen((o) => !o)}
               aria-label={controlsOpen ? '收起参数面板' : '展开参数面板'}
-              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] transition-colors"
+              className="grid h-8 w-8 place-items-center rounded-xl text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
             >
               {controlsOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
             </button>
@@ -602,356 +723,301 @@ export function LabWorkspace({
         </div>
       </header>
 
-      {/* 3-Column Deep-Space Observatory Workspace */}
-      <div className="relative z-10 flex min-h-0 flex-1 gap-2.5 overflow-hidden p-2.5">
-        {/* Left Persistent Glowing Observatory Rail */}
-        <AnimatePresence initial={false}>
-          {!zen && railOpen && (
-            <motion.nav
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 192, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              aria-label="实验星轨导航"
-              className="hud-panel absolute bottom-2.5 left-2.5 top-2.5 z-30 shrink-0 overflow-hidden rounded-2xl xl:static"
-            >
-              <div className="thin-scroll flex h-full w-[192px] flex-col gap-3 overflow-y-auto p-2.5">
-                {SECTORS.map((sec) => {
-                  const acc = SECTOR_ACCENTS[sec.id];
-                  return (
-                    <div key={sec.id} className="flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 px-2 pb-1 text-[10.5px] font-semibold tracking-[0.08em] text-[var(--ink-muted)]">
-                        <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: acc }} />
-                        <span>{sec.title}</span>
-                      </div>
-                      {sec.ids.map((id) => {
-                        const m = LAB_META[id];
-                        const active = id === labId;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            data-rail-lab={id}
-                            onClick={() => {
-                              causeRef.current = 'switch';
-                              onSelectLab(id);
-                              if (window.innerWidth < 1280) setRailOpen(false);
-                            }}
-                            className={`relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium transition-colors ${
-                              active
-                                ? 'bg-[var(--surface-elevated)] text-[var(--ink)]'
-                                : 'text-[var(--ink-2)] hover:bg-[var(--surface-input)] hover:text-[var(--ink)]'
-                            }`}
-                            style={active ? { boxShadow: `inset 2px 0 0 ${acc}, 0 4px 16px rgba(0,0,0,0.28)` } : undefined}
-                          >
-                            <span
-                              className="mono-num grid h-6 w-6 shrink-0 place-items-center rounded-lg text-[13px] font-bold"
-                              style={{
-                                backgroundColor: active ? `${acc}26` : 'transparent',
-                                color: active ? acc : 'var(--ink-muted)'
-                              }}
-                            >
-                              {m.symbol}
-                            </span>
-                            <span className="truncate">{m.shortTitle}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </motion.nav>
-          )}
-        </AnimatePresence>
-
-        {/* Center Beveled Observatory Stage Aperture */}
-        <div
-          ref={stageWrapRef}
-          className="observatory-frame relative flex-1 overflow-hidden rounded-2xl bg-[var(--bg-canvas)]"
-          onDoubleClick={() => {
-            setView({ panX: 0, panY: 0, zoom: 1 });
-            onToast('视角已复位');
-          }}
+      {/* Left Spatial Floating Symbol Dock (56px compact → 196px expanded on xl+) */}
+      {!zen && (isWideRail || mobileRailOpen) && (
+        <nav
+          aria-label="实验星轨导航"
+          className={`spatial-rail fixed bottom-3 left-3 top-[66px] z-30 overflow-hidden rounded-2xl ${
+            isWideRail ? (railExpanded ? 'w-[196px]' : 'w-[56px]') : 'w-[196px]'
+          }`}
         >
-          {useThree && threeMode ? (
-            <ThreeStage
-              mode={threeMode}
-              linearData={threeMode === 'linear3d' ? linearRes : undefined}
-              matrixData={threeMode === 'matrix3d' ? matrixRes : undefined}
-              eData={threeMode === 'e3d' ? eRes : undefined}
-              eActiveIndex={frameIndex}
-              highData={threeMode === 'high3d' ? highRes : undefined}
-              highActiveIndex={frameIndex}
-              morphT={animPhase}
-              palette={palette}
-              canvasRefOut={(el) => { threeCanvasRef.current = el; }}
-            />
-          ) : (
-            <canvas
-              ref={canvasRef}
-              id="stageCanvas"
-              className="block h-full w-full"
-              style={{ cursor: hoverCursor }}
-              onPointerDown={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const px = e.clientX - rect.left;
-                const py = e.clientY - rect.top;
-                const hit = findHitHandle(px, py);
-                if (hit) {
-                  activeHandleRef.current = hit;
-                  setHoverCursor(hit.cursor);
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  return;
-                }
-                dragRef.current = { active: true, x: e.clientX, y: e.clientY, panX: view.panX, panY: view.panY };
-                setHoverCursor('grabbing');
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const px = e.clientX - rect.left;
-                const py = e.clientY - rect.top;
-                setHover({ px, py });
-                if (activeHandleRef.current) { activeHandleRef.current.onDrag(px, py); return; }
-                if (dragRef.current.active) {
-                  setView((v) => ({
-                    ...v,
-                    panX: dragRef.current.panX + (e.clientX - dragRef.current.x),
-                    panY: dragRef.current.panY + (e.clientY - dragRef.current.y)
-                  }));
-                  return;
-                }
-                const hit = findHitHandle(px, py);
-                setHoverCursor(hit ? hit.cursor : 'grab');
-              }}
-              onPointerUp={() => { activeHandleRef.current = null; dragRef.current.active = false; setHoverCursor('grab'); }}
-              onPointerLeave={() => { activeHandleRef.current = null; dragRef.current.active = false; setHover(null); setHoverCursor('grab'); }}
-            />
-          )}
-
-          {/* Top-right 3D/2D Mode Switcher for e and high */}
-          {supports3DToggle && !model.error && (
-            <div className="hud-panel absolute right-3.5 top-3.5 z-10 flex gap-1 rounded-xl p-1">
-              <button
-                type="button"
-                aria-pressed={!!prefer3D[labId]}
-                onClick={() => setPrefer3D((p) => ({ ...p, [labId]: true }))}
-                className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
-                  prefer3D[labId]
-                    ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
-                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
-                }`}
-              >
-                3D 星穹
-              </button>
-              <button
-                type="button"
-                aria-pressed={!prefer3D[labId]}
-                onClick={() => setPrefer3D((p) => ({ ...p, [labId]: false }))}
-                className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
-                  !prefer3D[labId]
-                    ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
-                    : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
-                }`}
-              >
-                2D 剖析
-              </button>
-            </div>
-          )}
-
-          {/* Reset Zoom pill */}
-          {!useThree && (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) && (
-            <button
-              type="button"
-              onClick={() => setView({ panX: 0, panY: 0, zoom: 1 })}
-              className="hud-panel absolute right-3.5 top-3.5 z-10 inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--signal-primary)]"
-              style={supports3DToggle ? { top: 54 } : undefined}
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>复位 {view.zoom.toFixed(1)}×</span>
-            </button>
-          )}
-
-          {/* Stage-centered ephemeral toast (tucked cleanly between chart ticks & hero card on mobile) */}
-          {toast && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="hud-panel pointer-events-none absolute bottom-[122px] left-1/2 z-30 max-w-[calc(100%-24px)] -translate-x-1/2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] xl:bottom-[92px]"
-            >
-              {toast}
-            </div>
-          )}
-
-          {/* Oversized Luminous Hero Readout + Live KaTeX Formula */}
-          <div className={`hud-panel pointer-events-auto absolute bottom-3 left-3 z-10 flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 ${zen ? 'max-w-[min(420px,calc(100vw-24px))]' : 'max-w-[min(296px,calc(100vw-24px))] 2xl:max-w-[360px]'}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-[11px] font-medium text-[var(--ink-muted)]">{readout.label}</span>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleTogglePlay}
-                  aria-label={playing ? '暂停' : '播放'}
-                  className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--signal-primary)] text-[var(--signal-primary-ink)] xl:hidden"
-                >
-                  {playing ? <Pause className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current ml-0.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyHero}
-                  aria-label="复制计算结果"
-                  className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] text-[var(--ink-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
-                >
-                  {copiedResult ? <Check className="h-3 w-3 text-[var(--signal-ok)]" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedResult ? '已复制' : '复制'}</span>
-                </button>
-              </div>
-            </div>
-            <div
-              id="primaryValue"
-              className={`mono-num break-all font-bold leading-tight tracking-tight ${
-                zen ? 'text-[clamp(1.6rem,2.7vw,2.35rem)]' : 'text-[clamp(1.2rem,1.75vw,1.65rem)] 2xl:text-[1.95rem]'
-              } ${model.error ? 'text-[var(--signal-err)]' : 'text-[var(--ink)]'}`}
-              style={!model.error && theme === 'obsidian' ? { textShadow: '0 0 24px rgba(255, 224, 160, 0.30)' } : undefined}
-            >
-              {readout.value}
-            </div>
-            <div className="max-w-full overflow-x-auto text-[11.5px] text-[var(--ink-2)]">
-              <MathTex tex={readout.tex} />
-            </div>
-            <div className="truncate text-[10.5px] text-[var(--ink-muted)]">{readout.sub}</div>
+          <div className="thin-scroll flex h-full flex-col gap-2 overflow-y-auto p-2">
+            {SECTORS.map((sec) => {
+              const acc = SECTOR_ACCENTS[sec.id];
+              const showLabels = railExpanded || !isWideRail;
+              return (
+                <div key={sec.id} className="flex flex-col gap-1">
+                  {showLabels ? (
+                    <div className="flex items-center gap-1.5 px-2 pb-0.5 text-[10.5px] font-semibold tracking-[0.06em] text-[var(--ink-muted)]">
+                      <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: acc }} />
+                      <span>{sec.title}</span>
+                    </div>
+                  ) : (
+                    <div className="mx-auto my-0.5 h-px w-5 bg-[var(--border)]" />
+                  )}
+                  {sec.ids.map((id) => {
+                    const m = LAB_META[id];
+                    const active = id === labId;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-rail-lab={id}
+                        title={m.shortTitle}
+                        onClick={() => {
+                          causeRef.current = 'switch';
+                          onSelectLab(id);
+                          setMobileRailOpen(false);
+                        }}
+                        className={`relative flex items-center gap-2.5 rounded-xl p-1.5 text-left text-[12.5px] font-medium transition-colors ${
+                          showLabels ? 'px-2' : 'justify-center'
+                        } ${
+                          active
+                            ? 'bg-[var(--surface-elevated)] text-[var(--ink)]'
+                            : 'text-[var(--ink-2)] hover:bg-[var(--surface-input)] hover:text-[var(--ink)]'
+                        }`}
+                        style={active ? { boxShadow: `inset 2px 0 0 ${acc}, 0 4px 16px rgba(0,0,0,0.32)` } : undefined}
+                      >
+                        <span
+                          className="mono-num grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[13.5px] font-bold"
+                          style={{
+                            backgroundColor: active ? `${acc}28` : 'transparent',
+                            color: active ? acc : 'var(--ink-muted)'
+                          }}
+                        >
+                          {m.symbol}
+                        </span>
+                        {showLabels && <span className="truncate">{m.shortTitle}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
+        </nav>
+      )}
 
-          {/* Glowing Orbital Transport & Timeline Dock */}
-          <div className="hud-panel absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 flex-col gap-1.5 rounded-2xl px-2.5 py-2 xl:flex">
-            <div className="flex items-center gap-0.5">
+      {/* Right Floating Liquid-Glass Control & Log Panel */}
+      <AnimatePresence initial={false}>
+        {!zen && controlsOpen && (
+          <motion.aside
+            initial={{ x: 24, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 24, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            aria-label="实验参数与步骤日志"
+            className="liquid-glass fixed bottom-3 right-3 top-[66px] z-30 w-[306px] overflow-hidden rounded-2xl"
+          >
+            <LabControls
+              labId={labId}
+              params={params}
+              model={model}
+              frameIndex={frameIndex}
+              typingHint={typingHint}
+              onUpdate={handleControlUpdate}
+              onReplay={handleReplay}
+              onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
+            />
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* Top-right 3D/2D Mode Switcher Pill anchored cleanly inside the open aperture */}
+      {supports3DToggle && !model.error && (
+        <div
+          className="liquid-glass fixed z-20 flex gap-1 rounded-xl p-1"
+          style={{ right: insetRight + 14, top: 68 }}
+        >
+          <button
+            type="button"
+            aria-pressed={!!prefer3D[labId]}
+            onClick={() => setPrefer3D((p) => ({ ...p, [labId]: true }))}
+            className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
+              prefer3D[labId]
+                ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
+                : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+            }`}
+          >
+            3D 星穹
+          </button>
+          <button
+            type="button"
+            aria-pressed={!prefer3D[labId]}
+            onClick={() => setPrefer3D((p) => ({ ...p, [labId]: false }))}
+            className={`h-7 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
+              !prefer3D[labId]
+                ? 'bg-[var(--signal-primary)] text-[var(--signal-primary-ink)]'
+                : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+            }`}
+          >
+            2D 剖析
+          </button>
+        </div>
+      )}
+
+      {/* Reset Zoom Pill */}
+      {!useThree && (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) && (
+        <button
+          type="button"
+          onClick={() => setView({ panX: 0, panY: 0, zoom: 1 })}
+          className="liquid-glass fixed z-20 inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--signal-primary)]"
+          style={{ right: insetRight + 14, top: supports3DToggle ? 114 : 68 }}
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>复位 {view.zoom.toFixed(1)}×</span>
+        </button>
+      )}
+
+      {/* Aperture-centered ephemeral toast (clean gap above hero on mobile!) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="liquid-glass pointer-events-none fixed z-30 max-w-[calc(100vw-24px)] -translate-x-1/2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-[12px] font-medium text-[var(--ink)] bottom-[122px] xl:bottom-[94px]"
+          style={{ left: `calc(50% + ${stageOffsetX}px)` }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Bottom Floating HUD Aperture Strip: Hero Readout · Transport Dock · Convergence Chart */}
+      <div
+        className="pointer-events-none fixed bottom-3 z-20 flex items-end justify-between gap-2.5 px-3"
+        style={{ left: insetLeft, right: insetRight }}
+      >
+        {/* Luminous Hero Readout + Live KaTeX Formula */}
+        <div className={`liquid-glass pointer-events-auto flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 ${zen ? 'max-w-[min(420px,calc(100vw-24px))]' : 'max-w-[min(302px,calc(100vw-24px))] 2xl:max-w-[360px]'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-medium text-[var(--ink-muted)]">{readout.label}</span>
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                aria-label="首帧"
-                onClick={() => { setPlaying(false); setFrameIndex(0); }}
-                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
-              >
-                <SkipBack className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="上一帧"
-                onClick={() => { setPlaying(false); setFrameIndex((i) => Math.max(0, i - 1)); }}
-                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                id="togglePlay"
-                aria-label={playing ? '暂停' : '播放'}
                 onClick={handleTogglePlay}
-                className="hero-glow-btn grid h-9 w-9 place-items-center rounded-xl"
+                aria-label={playing ? '暂停' : '播放'}
+                className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--signal-primary)] text-[var(--signal-primary-ink)] xl:hidden"
               >
-                {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
+                {playing ? <Pause className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current ml-0.5" />}
               </button>
               <button
                 type="button"
-                aria-label="下一帧"
-                onClick={() => { setPlaying(false); setFrameIndex((i) => Math.min(model.frameCount - 1, i + 1)); }}
-                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+                onClick={handleCopyHero}
+                aria-label="复制计算结果"
+                className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] text-[var(--ink-muted)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
               >
-                <ChevronRight className="h-4 w-4" />
+                {copiedResult ? <Check className="h-3 w-3 text-[var(--signal-ok)]" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedResult ? '已复制' : '复制'}</span>
               </button>
-              <button
-                type="button"
-                aria-label="直达终态"
-                onClick={() => { setPlaying(false); setFrameIndex(Math.max(0, model.frameCount - 1)); setAnimPhase(1); }}
-                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="重播"
-                onClick={handleReplay}
-                className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="切换倍速"
-                onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)}
-                className="mono-num ml-1 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface-input)] px-2 text-[11px] font-semibold text-[var(--signal-primary)]"
-              >
-                {speed}×
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="mono-num w-11 text-[10px] text-[var(--ink-muted)]">
-                {String(frameIndex + 1).padStart(2, '0')}/{String(model.frameCount).padStart(2, '0')}
-              </span>
-              <input
-                id="timeline"
-                type="range"
-                className="precision-range w-36 2xl:w-44"
-                min={0}
-                max={Math.max(0, model.frameCount - 1)}
-                step={1}
-                disabled={model.frameCount <= 1 || !!model.error}
-                value={frameIndex}
-                onChange={(e) => { setPlaying(false); setFrameIndex(Number(e.target.value)); }}
-              />
             </div>
           </div>
-
-          {/* Bottom-right Real-time Convergence Chart (4-way linked) */}
-          {!zen && model.convergence && model.convergence.length > 0 && (
-            <div className="absolute bottom-3 right-3 z-10 hidden md:block">
-              {chartOpen ? (
-                <ConvergenceChart
-                  series={model.convergence}
-                  frameIndex={frameIndex}
-                  frameCount={model.frameCount}
-                  onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
-                  onCollapse={() => setChartOpen(false)}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setChartOpen(true)}
-                  className="hud-panel rounded-xl px-3 py-1.5 text-[11px] font-medium text-[var(--ink-2)] hover:text-[var(--ink)]"
-                >
-                  展开收敛误差图
-                </button>
-              )}
-            </div>
-          )}
+          <div
+            id="primaryValue"
+            className={`mono-num break-all font-bold leading-tight tracking-tight ${
+              zen ? 'text-[clamp(1.6rem,2.7vw,2.35rem)]' : 'text-[clamp(1.25rem,1.8vw,1.72rem)] 2xl:text-[1.95rem]'
+            } ${model.error ? 'text-[var(--signal-err)]' : 'text-[var(--ink)]'}`}
+            style={!model.error && theme === 'obsidian' ? { textShadow: '0 0 26px rgba(255, 224, 160, 0.34)' } : undefined}
+          >
+            {readout.value}
+          </div>
+          <div className="max-w-full overflow-x-auto text-[11.5px] text-[var(--ink-2)]">
+            <MathTex tex={readout.tex} />
+          </div>
+          <div className="truncate text-[10.5px] text-[var(--ink-muted)]">{readout.sub}</div>
         </div>
 
-        {/* Right Frosted Sapphire Control Dock */}
-        <AnimatePresence initial={false}>
-          {!zen && controlsOpen && (
-            <motion.aside
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 306, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              aria-label="实验参数与步骤日志"
-              className="hud-panel absolute bottom-2.5 right-2.5 top-2.5 z-30 shrink-0 overflow-hidden rounded-2xl lg:static"
+        {/* Glowing Orbital Transport & Timeline Dock */}
+        <div className="liquid-glass pointer-events-auto hidden flex-col gap-1.5 rounded-2xl px-2.5 py-2 xl:flex">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label="首帧"
+              onClick={() => { setPlaying(false); setFrameIndex(0); }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
             >
-              <div className="h-full w-[306px]">
-                <LabControls
-                  labId={labId}
-                  params={params}
-                  model={model}
-                  frameIndex={frameIndex}
-                  typingHint={typingHint}
-                  onUpdate={handleControlUpdate}
-                  onReplay={handleReplay}
-                  onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
-                />
-              </div>
-            </motion.aside>
+              <SkipBack className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="上一帧"
+              onClick={() => { setPlaying(false); setFrameIndex((i) => Math.max(0, i - 1)); }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              id="togglePlay"
+              aria-label={playing ? '暂停' : '播放'}
+              onClick={handleTogglePlay}
+              className="hero-glow-btn grid h-9 w-9 place-items-center rounded-xl"
+            >
+              {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
+            </button>
+            <button
+              type="button"
+              aria-label="下一帧"
+              onClick={() => { setPlaying(false); setFrameIndex((i) => Math.min(model.frameCount - 1, i + 1)); }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="直达终态"
+              onClick={() => { setPlaying(false); setFrameIndex(Math.max(0, model.frameCount - 1)); setAnimPhase(1); }}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="重播"
+              onClick={handleReplay}
+              className="grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="切换倍速"
+              onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)}
+              className="mono-num ml-1 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface-input)] px-2 text-[11px] font-semibold text-[var(--signal-primary)]"
+            >
+              {speed}×
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="mono-num w-11 text-[10px] text-[var(--ink-muted)]">
+              {String(frameIndex + 1).padStart(2, '0')}/{String(model.frameCount).padStart(2, '0')}
+            </span>
+            <input
+              id="timeline"
+              type="range"
+              className="precision-range w-36 2xl:w-44"
+              min={0}
+              max={Math.max(0, model.frameCount - 1)}
+              step={1}
+              disabled={model.frameCount <= 1 || !!model.error}
+              value={frameIndex}
+              onChange={(e) => { setPlaying(false); setFrameIndex(Number(e.target.value)); }}
+            />
+          </div>
+        </div>
+
+        {/* Real-time Convergence Chart (4-way linked) */}
+        <div className="pointer-events-auto hidden md:block">
+          {!zen && model.convergence && model.convergence.length > 0 ? (
+            chartOpen ? (
+              <ConvergenceChart
+                series={model.convergence}
+                frameIndex={frameIndex}
+                frameCount={model.frameCount}
+                onSelectFrame={(idx) => { setPlaying(false); setFrameIndex(idx); }}
+                onCollapse={() => setChartOpen(false)}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setChartOpen(true)}
+                className="liquid-glass rounded-xl px-3 py-1.5 text-[11px] font-medium text-[var(--ink-2)] hover:text-[var(--ink)]"
+              >
+                展开收敛误差图
+              </button>
+            )
+          ) : (
+            <div className="w-[10px]" />
           )}
-        </AnimatePresence>
+        </div>
       </div>
     </div>
   );

@@ -300,12 +300,12 @@ export function AuthGate({
           {/* Soft atmospheric scrim so orbital ring nodes never dim headline/subtitle contrast */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-24 -inset-y-20 -z-10"
+            className="pointer-events-none absolute -inset-x-28 -inset-y-24 -z-10"
             style={{
               background:
                 theme === 'obsidian'
-                  ? 'radial-gradient(ellipse closest-side at 46% 50%, rgba(4, 8, 20, 0.72) 0%, rgba(4, 8, 20, 0.34) 55%, rgba(4, 8, 20, 0) 100%)'
-                  : 'radial-gradient(ellipse closest-side at 46% 50%, rgba(246, 244, 239, 0.78) 0%, rgba(246, 244, 239, 0.36) 55%, rgba(246, 244, 239, 0) 100%)'
+                  ? 'radial-gradient(ellipse closest-side at 46% 52%, rgba(3, 7, 18, 0.80) 0%, rgba(3, 7, 18, 0.42) 56%, rgba(3, 7, 18, 0) 100%)'
+                  : 'radial-gradient(ellipse closest-side at 46% 52%, rgba(246, 243, 234, 0.86) 0%, rgba(246, 243, 234, 0.44) 56%, rgba(246, 243, 234, 0) 100%)'
             }}
           />
           <h1 className="text-[clamp(2.9rem,6vw,5.4rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--ink)]">
@@ -329,33 +329,27 @@ export function AuthGate({
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="flex items-center gap-8 border-t border-[var(--border)] pt-5 text-[var(--ink-2)]">
-            <div>
-              <div className="mono-num text-[26px] font-bold leading-none text-[var(--ink)]">11</div>
-              <div className="mt-1.5 text-[11.5px] text-[var(--ink-muted)]">座实时计算观测舱</div>
-            </div>
-            <div className="h-8 w-px bg-[var(--border)]" />
-            <div>
-              <div className="mono-num text-[26px] font-bold leading-none text-[var(--signal-curve)]">4</div>
-              <div className="mt-1.5 text-[11.5px] text-[var(--ink-muted)]">组 3D HDR 光晕剧场</div>
-            </div>
-            <div className="h-8 w-px bg-[var(--border)]" />
-            <div>
-              <div className="mono-num text-[26px] font-bold leading-none text-[var(--signal-primary)]">100%</div>
-              <div className="mt-1.5 text-[11.5px] text-[var(--ink-muted)]">纯 C++17 离线演算</div>
-            </div>
-          </div>
+          <p className="text-[12.5px] font-medium tracking-[0.04em] text-[var(--ink-muted)]">
+            <span className="mono-num text-[var(--ink-2)]">11</span> 座实时计算舱 ·{' '}
+            <span className="mono-num text-[var(--signal-curve)]">7</span> 组 WebGL2 三维星穹剧场 ·{' '}
+            <span className="text-[var(--signal-primary)]">纯 C++17</span> 离线内核
+          </p>
         </motion.div>
 
-        {/* Floating Frosted Sapphire-Glass Identity Gateway */}
+        {/* Floating Liquid-Glass Identity Monolith */}
         <motion.section
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.65, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+            e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+          }}
           aria-label="账号认证"
-          className="hud-panel w-full shrink-0 rounded-2xl p-6 lg:w-[408px]"
+          className="glass-monolith w-full shrink-0 rounded-2xl p-6 lg:w-[408px]"
         >
-          <div className="flex items-center justify-between">
+          <div className="relative z-10 flex items-center justify-between">
             <h2 className="text-[19px] font-bold tracking-tight text-[var(--ink)]">观测员认证</h2>
             <span className="grid h-8 w-8 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--surface-input)] text-[var(--signal-primary)]">
               ✦
@@ -365,7 +359,7 @@ export function AuthGate({
           <div
             role="tablist"
             aria-label="登录或注册"
-            className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-input)] p-1"
+            className="relative z-10 mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-input)] p-1"
           >
             <button
               id="loginTab"
@@ -373,13 +367,18 @@ export function AuthGate({
               role="tab"
               aria-selected={mode === 'login'}
               onClick={() => { setMode('login'); setMessage(null); }}
-              className={`h-9 rounded-lg text-[13px] font-bold transition-colors ${
-                mode === 'login'
-                  ? 'bg-gradient-to-r from-[#FFE3AA] to-[#F3B15E] text-[#1F1507] shadow-[0_6px_18px_rgba(243,177,94,0.28)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-2)]'
+              className={`relative h-9 rounded-lg text-[13px] font-bold transition-colors ${
+                mode === 'login' ? 'text-[#1F1507]' : 'text-[var(--ink-muted)] hover:text-[var(--ink-2)]'
               }`}
             >
-              登录
+              {mode === 'login' && (
+                <motion.span
+                  layoutId="authTabIndicator"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#FFE3AA] to-[#F3B15E] shadow-[0_6px_18px_rgba(243,177,94,0.32)]"
+                />
+              )}
+              <span className="relative z-10">登录</span>
             </button>
             <button
               id="registerTab"
@@ -387,17 +386,22 @@ export function AuthGate({
               role="tab"
               aria-selected={mode === 'register'}
               onClick={() => { setMode('register'); setMessage(null); }}
-              className={`h-9 rounded-lg text-[13px] font-bold transition-colors ${
-                mode === 'register'
-                  ? 'bg-gradient-to-r from-[#FFE3AA] to-[#F3B15E] text-[#1F1507] shadow-[0_6px_18px_rgba(243,177,94,0.28)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-2)]'
+              className={`relative h-9 rounded-lg text-[13px] font-bold transition-colors ${
+                mode === 'register' ? 'text-[#1F1507]' : 'text-[var(--ink-muted)] hover:text-[var(--ink-2)]'
               }`}
             >
-              注册
+              {mode === 'register' && (
+                <motion.span
+                  layoutId="authTabIndicator"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#FFE3AA] to-[#F3B15E] shadow-[0_6px_18px_rgba(243,177,94,0.32)]"
+                />
+              )}
+              <span className="relative z-10">注册</span>
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3.5" noValidate>
+          <form onSubmit={handleSubmit} className="relative z-10 mt-4 flex flex-col gap-3.5" noValidate>
             {mode === 'login' ? (
               <>
                 <label className="flex flex-col gap-1.5">

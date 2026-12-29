@@ -192,9 +192,12 @@ async function run() {
   await page.waitForTimeout(300);
   await shot(page, '04-integral-race-paper.png');
 
-  // Switch back to obsidian for remaining shots
+  // Switch back to obsidian, capture 3D Crystal Riemann Prisms!
   await page.click('#themeToggle');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(300);
+  await page.click('button:has-text("3D 星穹")');
+  await page.waitForTimeout(950);
+  await shot(page, '04b-integral-3d-prisms.png');
 
   // 05: Linear 3x3 real 3D Fresnel glass planes (Three.js) + LIVE REACTIVITY 3
   await page.selectOption('select[aria-label="切换实验"]', 'linear');
@@ -228,6 +231,10 @@ async function run() {
   const quadComplex = (await page.locator('#primaryValue').textContent()) || '';
   assert.ok(quadComplex.includes('2i'), `live quadratic complex roots failed, got: ${quadComplex}`);
   await shot(page, '10-quadratic-dual-obsidian.png');
+  // 10b: Quadratic 3D Complex Helical Spires!
+  await page.click('button:has-text("3D 星穹")');
+  await page.waitForTimeout(950);
+  await shot(page, '10b-quadratic-3d-complex.png');
 
   // 12: Base conversion optical radix circuit
   await page.selectOption('select[aria-label="切换实验"]', 'base');
