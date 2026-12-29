@@ -61,6 +61,7 @@ export function AuthGate({
   const [regName, setRegName] = useState('');
   const [regPass, setRegPass] = useState('');
   const [showRegPass, setShowRegPass] = useState(false);
+  const [ctaHovered, setCtaHovered] = useState(false);
 
   const clearPasswords = () => {
     setLoginPass('');
@@ -260,7 +261,7 @@ export function AuthGate({
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col overflow-hidden">
-      <CosmicHero3D theme={theme} />
+      <CosmicHero3D theme={theme} boost={ctaHovered} />
 
       <header className="relative z-10 flex h-16 items-center justify-between px-6 md:px-10">
         <div className="flex items-center gap-3">
@@ -322,6 +323,8 @@ export function AuthGate({
               id="quickDemoEnter"
               disabled={busy}
               onClick={handleQuickDemoEnter}
+              onPointerEnter={() => setCtaHovered(true)}
+              onPointerLeave={() => setCtaHovered(false)}
               className="hero-glow-btn inline-flex h-12 items-center gap-2.5 rounded-xl px-6 text-[14.5px] font-bold"
             >
               <Sparkles className="h-4 w-4" />
@@ -331,7 +334,7 @@ export function AuthGate({
           </div>
           <p className="text-[12.5px] font-medium tracking-[0.04em] text-[var(--ink-muted)]">
             <span className="mono-num text-[var(--ink-2)]">11</span> 座实时计算舱 ·{' '}
-            <span className="mono-num text-[var(--signal-curve)]">7</span> 组 WebGL2 三维星穹剧场 ·{' '}
+            <span className="mono-num text-[var(--signal-curve)]">11</span> 组 WebGL2 三维星穹剧场 ·{' '}
             <span className="text-[var(--signal-primary)]">纯 C++17</span> 离线内核
           </p>
         </motion.div>

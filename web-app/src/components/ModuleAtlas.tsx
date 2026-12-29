@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { LAB_META, SECTORS } from '../data/labs';
 import { AtlasUniverse3D } from '../renderers/webgl/AtlasUniverse3D';
 import type { LabId, SectorId, ThemeMode } from '../types/math';
-import { LabThumbnail } from './LabThumbnail';
 import { MathTex } from './MathTex';
 
 interface ModuleAtlasProps {
@@ -27,9 +26,9 @@ const SECTOR_VISUALS: Record<
 };
 
 /**
- * Act II · Full-Bleed 3D Interactive Planetarium Constellation Atlas
- * Upper sky opens directly onto 4 sculptural 3D mathematical islands linked by photon filaments;
- * Lower translucent liquid-glass sector docks keep ALL 11 labs visible above the fold at 1440×900.
+ * Act II · Monumental 11-Sculpture 3D Mirror Gallery
+ * Upper 70% opens completely onto the colossal rotating 3D sculpture & its real-time Obsidian mirror reflection;
+ * Bottom architectural 4-column glass dock keeps ALL 11 labs directly clickable in one 1440×900 viewport!
  */
 export function ModuleAtlas({
   username,
@@ -39,21 +38,15 @@ export function ModuleAtlas({
   onSelectLab,
   onLogout
 }: ModuleAtlasProps) {
-  const [bayPreview, setBayPreview] = useState<Record<SectorId, LabId>>({
-    spectrum: 'pi',
-    analysis: 'integral',
-    algebra: 'matrix',
-    number: 'high'
-  });
-  const [hoveredSector, setHoveredSector] = useState<SectorId>('spectrum');
-  const focusLabId = bayPreview[hoveredSector];
-  const focusMeta = LAB_META[focusLabId];
+  const [hoveredSector, setHoveredSector] = useState<SectorId>('algebra');
+  const [activeLab, setActiveLab] = useState<LabId>('quadratic');
+  const focusMeta = LAB_META[activeLab];
   const focusVis = SECTOR_VISUALS[hoveredSector];
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden">
+    <div className="relative flex min-h-screen flex-col overflow-hidden">
       <div className="cosmic-backdrop" aria-hidden="true" />
-      <AtlasUniverse3D theme={theme} activeSector={hoveredSector} activeLab={focusLabId} />
+      <AtlasUniverse3D theme={theme} activeSector={hoveredSector} activeLab={activeLab} />
 
       {/* Floating Borderless Top Glass Command Header */}
       <header className="relative z-20 flex h-16 shrink-0 items-center justify-between px-6 md:px-10">
@@ -93,63 +86,76 @@ export function ModuleAtlas({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-[1380px] flex-1 flex-col justify-between gap-5 px-6 pb-6 pt-2 md:px-10">
-        {/* Elevated Open-Sky Stage exposing the 3D Constellation Islands + Focus Telemetry Pill */}
-        <div className="flex min-h-[190px] flex-1 flex-col justify-end gap-4 pb-2 lg:flex-row lg:items-end lg:justify-between">
+      <main className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-1 flex-col justify-between gap-6 px-6 pb-6 pt-2 md:px-10">
+        {/* Upper 70% Open Museum Gallery: Left poetic masthead + live formula spotlight, Right unobstructed 3D sculpture */}
+        <div className="flex flex-1 flex-col justify-center gap-6 py-2">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="max-w-[660px]"
+            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+            className="max-w-[540px]"
           >
-            <h1 className="text-[clamp(2rem,4.1vw,3.45rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--ink)]">
+            <h1 className="text-[clamp(2.2rem,4.4vw,3.8rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-[var(--ink)]">
               今晚，想把哪一条公式
               <br />
               <span className="poetic-accent">点亮成星座？</span>
             </h1>
-          </motion.div>
 
-          {/* Holographic Focus Telemetry Pill synced instantaneously on hover */}
-          <motion.div
-            key={focusLabId}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="liquid-glass flex max-w-[400px] items-center gap-3.5 rounded-2xl px-4 py-3"
-          >
-            <span
-              className="mono-num grid h-11 w-11 shrink-0 place-items-center rounded-xl border text-[20px] font-bold"
-              style={{
-                borderColor: `${focusVis.accent}88`,
-                backgroundColor: `${focusVis.accent}20`,
-                color: focusVis.accent,
-                boxShadow: `0 0 24px ${focusVis.glow}`
-              }}
+            <motion.div
+              key={activeLab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="liquid-glass mt-6 flex flex-col gap-2.5 rounded-2xl p-4"
             >
-              {focusMeta.symbol}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13.5px] font-bold text-[var(--ink)]">{focusMeta.title}</div>
-              <div className="truncate text-[11.5px] text-[var(--ink-2)]">{focusMeta.summary}</div>
-              <div className="mt-0.5 overflow-hidden text-[11px]" style={{ color: focusVis.accent }}>
+              <div className="flex items-center gap-3">
+                <span
+                  className="mono-num grid h-11 w-11 shrink-0 place-items-center rounded-xl border text-[20px] font-bold"
+                  style={{
+                    borderColor: `${focusVis.accent}88`,
+                    backgroundColor: `${focusVis.accent}20`,
+                    color: focusVis.accent,
+                    boxShadow: `0 0 24px ${focusVis.glow}`
+                  }}
+                >
+                  {focusMeta.symbol}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-[16px] font-bold text-[var(--ink)]">{focusMeta.title}</div>
+                  <div className="truncate text-[12px] text-[var(--ink-2)]">{focusMeta.summary}</div>
+                </div>
+              </div>
+              <div className="overflow-x-auto border-t border-[var(--border)] pt-2.5 text-[13.5px]" style={{ color: focusVis.accent }}>
                 <MathTex tex={focusMeta.formulaTex} />
               </div>
-            </div>
+              <button
+                type="button"
+                onClick={() => onSelectLab(activeLab)}
+                className="mt-1 inline-flex h-9 w-fit items-center gap-2 rounded-xl px-4 text-[12.5px] font-bold transition-transform hover:-translate-y-0.5"
+                style={{
+                  backgroundColor: focusVis.accent,
+                  color: theme === 'paper' ? '#FFFFFF' : '#050B16',
+                  boxShadow: `0 10px 26px ${focusVis.glow}`
+                }}
+              >
+                <span>进入「{focusMeta.shortTitle}」实时观测舱</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </motion.div>
           </motion.div>
         </div>
 
-        {/* Lower 2×2 Translucent Liquid-Glass Constellation Docks — ALL 11 labs above the fold! */}
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+        {/* Lower Sleek 4-Column Architectural Launch Dock — ALL 11 labs directly clickable above the fold! */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {SECTORS.map((sector, sIdx) => {
             const vis = SECTOR_VISUALS[sector.id];
-            const activeLab = bayPreview[sector.id];
             const isFocused = hoveredSector === sector.id;
             return (
               <motion.section
                 key={sector.id}
-                initial={{ opacity: 0, y: 18 }}
+                initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: sIdx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.42, delay: sIdx * 0.05, ease: [0.16, 1, 0.3, 1] }}
                 onPointerEnter={() => setHoveredSector(sector.id)}
                 onPointerMove={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
@@ -162,70 +168,58 @@ export function ModuleAtlas({
                     '--bay-glow': vis.glow
                   } as React.CSSProperties
                 }
-                className="sector-bay flex flex-col justify-between gap-3 rounded-2xl p-4"
+                className="sector-bay flex flex-col gap-2.5 rounded-2xl p-3.5"
               >
-                <div className="relative z-10 grid grid-cols-1 gap-3.5 sm:grid-cols-[1fr_168px] sm:items-center">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border text-[16px]"
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <span
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border text-[15px]"
+                    style={{
+                      borderColor: `${vis.accent}66`,
+                      backgroundColor: `${vis.accent}18`,
+                      color: vis.accent,
+                      boxShadow: isFocused ? `0 0 18px ${vis.glow}` : undefined
+                    }}
+                  >
+                    {vis.glyph}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-[14.5px] font-bold leading-tight text-[var(--ink)]">{sector.title}</h2>
+                    <span className="truncate text-[10.5px] text-[var(--ink-muted)]">{sector.subtitle}</span>
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2.5">
+                  {sector.ids.map((labId) => {
+                    const m = LAB_META[labId];
+                    const selected = activeLab === labId;
+                    return (
+                      <button
+                        key={labId}
+                        type="button"
+                        data-lab={labId}
+                        onPointerEnter={() => {
+                          setHoveredSector(sector.id);
+                          setActiveLab(labId);
+                        }}
+                        onFocus={() => {
+                          setHoveredSector(sector.id);
+                          setActiveLab(labId);
+                        }}
+                        onClick={() => onSelectLab(labId)}
+                        className="group inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-semibold text-[var(--ink)] hover:-translate-y-0.5 transition-[transform,border-color,background-color]"
                         style={{
-                          borderColor: `${vis.accent}66`,
-                          backgroundColor: `${vis.accent}18`,
-                          color: vis.accent,
-                          boxShadow: isFocused ? `0 0 22px ${vis.glow}` : undefined
+                          borderColor: selected ? vis.accent : 'var(--border-strong)',
+                          backgroundColor: selected ? `${vis.accent}26` : 'var(--surface-input)'
                         }}
                       >
-                        {vis.glyph}
-                      </span>
-                      <div className="min-w-0">
-                        <h2 className="text-[17px] font-bold leading-tight text-[var(--ink)]">
-                          {sector.title}
-                        </h2>
-                        <span className="text-[11px] text-[var(--ink-muted)]">{sector.subtitle}</span>
-                      </div>
-                    </div>
-
-                    {/* All clickable lab launch portals in this sector */}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {sector.ids.map((labId) => {
-                        const m = LAB_META[labId];
-                        const selected = activeLab === labId;
-                        return (
-                          <button
-                            key={labId}
-                            type="button"
-                            data-lab={labId}
-                            onPointerEnter={() => {
-                              setHoveredSector(sector.id);
-                              setBayPreview((p) => ({ ...p, [sector.id]: labId }));
-                            }}
-                            onFocus={() => {
-                              setHoveredSector(sector.id);
-                              setBayPreview((p) => ({ ...p, [sector.id]: labId }));
-                            }}
-                            onClick={() => onSelectLab(labId)}
-                            className="group inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-semibold text-[var(--ink)] hover:-translate-y-0.5 transition-[transform,border-color,background-color]"
-                            style={{
-                              borderColor: selected ? `${vis.accent}99` : 'var(--border-strong)',
-                              backgroundColor: selected ? `${vis.accent}22` : 'var(--surface-input)'
-                            }}
-                          >
-                            <span className="mono-num text-[13px] font-bold" style={{ color: vis.accent }}>
-                              {m.symbol}
-                            </span>
-                            <span>{m.shortTitle}</span>
-                            <ArrowRight className="h-3 w-3 opacity-60 group-hover:translate-x-0.5 group-hover:opacity-100 transition-transform" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Compact Live Generative Preview Portal */}
-                  <div className="hidden overflow-hidden rounded-xl border border-[var(--border-strong)] sm:block">
-                    <LabThumbnail labId={activeLab} theme={theme} hovered={isFocused} />
-                  </div>
+                        <span className="mono-num text-[12.5px] font-bold" style={{ color: vis.accent }}>
+                          {m.symbol}
+                        </span>
+                        <span>{m.shortTitle}</span>
+                        <ArrowRight className="h-3 w-3 opacity-60 group-hover:translate-x-0.5 group-hover:opacity-100 transition-transform" />
+                      </button>
+                    );
+                  })}
                 </div>
               </motion.section>
             );

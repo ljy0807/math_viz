@@ -4,28 +4,34 @@ import type {
   BigBatchResponse,
   BigIntStep,
   CurveData,
+  DerivativeBatchResponse,
   EBatchResponse,
+  ExtremumBatchResponse,
   IntegralBatchResponse,
   LinearBatchResponse,
   MatrixBatchResponse,
   PaletteColors,
   PiBatchResponse,
-  QuadraticBatchResponse
+  QuadraticBatchResponse,
+  RadixBatchResponse,
+  ZeroBatchResponse
 } from '../../types/math';
 import { clamp } from '../../utils/format';
 import {
   createBokehStarfield,
   createCinemaComposer,
   createCinemaEnvironment,
-  createInfiniteFloorGrid,
-  createNebulaDome
+  createNebulaDome,
+  createObsidianMirrorFloor
 } from './cinemaKit';
 import { buildIntegral3DScene, buildPi3DScene, buildQuadratic3DScene } from './scenes/analyticScenes';
 import { buildE3DScene, buildHigh3DScene } from './scenes/cosmicScenes';
+import { buildBase3DScene, buildDerivative3DScene, buildExtremum3DScene, buildRoot3DScene } from './scenes/extraScenes';
 import { buildLinear3DScene, buildMatrix3DScene } from './scenes/spatialScenes';
 import type { SceneController, ScenePayload, ThreeMode } from './scenes/types';
 
 export type { ThreeMode };
+export type CameraPreset = 'orbit' | 'top' | 'reset';
 
 interface ThreeStageProps {
   mode: ThreeMode;
@@ -38,17 +44,21 @@ interface ThreeStageProps {
   integralData?: { response: IntegralBatchResponse; curve?: CurveData; activeIndex: number };
   quadraticData?: { response: QuadraticBatchResponse; curve?: CurveData };
   piData?: { response: PiBatchResponse; activeIndex: number };
+  derivativeData?: { response: DerivativeBatchResponse; curve?: CurveData; activeIndex: number };
+  rootData?: { response: ZeroBatchResponse; curve?: CurveData; activeIndex: number };
+  extremumData?: { response: ExtremumBatchResponse; curve?: CurveData; activeIndex: number };
+  baseData?: { response: RadixBatchResponse; activeIndex: number };
   morphT: number;
   palette: PaletteColors;
   stageOffsetX?: number;
+  cameraCmd?: { preset: CameraPreset; nonce: number } | null;
   canvasRefOut?: (canvas: HTMLCanvasElement | null) => void;
 }
 
 /**
- * Persistent 60fps Full-Bleed WebGL2 Cinema Engine (7 Modes):
- * Uses RoomEnvironment PBR IBL, Nebula Dome, Circular Bokeh Starfield,
- * Infinite Analytic Shader Floor, Selective HDR UnrealBloomPass + CinematicFinishPass,
- * and dynamic camera framing via setViewOffset so subjects center cleanly between floating HUD panels.
+ * Persistent 60fps Full-Bleed WebGL2 Mirror-Floor Cinema Engine (ALL 11 Modes):
+ * RoomEnvironment PBR IBL + Real-Time Obsidian Mirror Floor (Reflector.js) + Velvet Nebula Dome
+ * + Circular Bokeh Stars + Selective HDR UnrealBloomPass + CinematicFinishPass + Camera Presets.
  */
 export function ThreeStage({
   mode,
@@ -61,9 +71,14 @@ export function ThreeStage({
   integralData,
   quadraticData,
   piData,
+  derivativeData,
+  rootData,
+  extremumData,
+  baseData,
   morphT,
   palette,
   stageOffsetX = 0,
+  cameraCmd,
   canvasRefOut
 }: ThreeStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -72,21 +87,41 @@ export function ThreeStage({
 
   const payloadRef = useRef<ScenePayload>({
     linearData, matrixData, eData, eActiveIndex, highData, highActiveIndex,
-    integralData, quadraticData, piData, morphT, palette
+    integralData, quadraticData, piData, derivativeData, rootData, extremumData, baseData,
+    morphT, palette
   });
   payloadRef.current = {
     linearData, matrixData, eData, eActiveIndex, highData, highActiveIndex,
-    integralData, quadraticData, piData, morphT, palette
+    integralData, quadraticData, piData, derivativeData, rootData, extremumData, baseData,
+    morphT, palette
   };
 
   const offsetRef = useRef(stageOffsetX);
   offsetRef.current = stageOffsetX;
 
   const orbit = useRef({
-    yaw: 0.76, pitch: 0.4, dist: 11.2,
-    targetYaw: 0.76, targetPitch: 0.4, targetDist: 11.2,
+    yaw: 0.74, pitch: 0.34, dist: 10.6,
+    targetYaw: 0.74, targetPitch: 0.34, targetDist: 10.6,
     dragging: false, lastX: 0, lastY: 0, autoOrbit: true
   });
+  const defaultOrbitRef = useRef({ yaw: 0.74, pitch: 0.34, dist: 10.6 });
+
+  useEffect(() => {
+    if (!cameraCmd) return;
+    if (cameraCmd.preset === 'top') {
+      orbit.current.targetYaw = 0;
+      orbit.current.targetPitch = 1.32;
+      orbit.current.targetDist = Math.max(11.5, defaultOrbitRef.current.dist * 1.12);
+      orbit.current.autoOrbit = false;
+    } else if (cameraCmd.preset === 'orbit') {
+      orbit.current.autoOrbit = true;
+    } else {
+      orbit.current.targetYaw = defaultOrbitRef.current.yaw;
+      orbit.current.targetPitch = defaultOrbitRef.current.pitch;
+      orbit.current.targetDist = defaultOrbitRef.current.dist;
+      orbit.current.autoOrbit = true;
+    }
+  }, [cameraCmd]);
 
   useEffect(() => {
     if (webglFailed || !containerRef.current) return;
@@ -113,9 +148,9 @@ export function ThreeStage({
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w0, h0);
-    renderer.setClearColor(new THREE.Color(isPaper ? '#F6F3EA' : '#030712'), 1);
+    renderer.setClearColor(new THREE.Color(isPaper ? '#F6F3EA' : '#02040a'), 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isPaper ? 1.0 : 0.96;
+    renderer.toneMappingExposure = isPaper ? 1.0 : 1.02;
 
     const canvas = renderer.domElement;
     canvas.style.width = '100%';
@@ -132,7 +167,6 @@ export function ThreeStage({
 
     const camera = new THREE.PerspectiveCamera(42, w0 / Math.max(1, h0), 0.1, 200);
 
-    // Mount active modular mathematical sculpture scene
     let ctrl: SceneController;
     switch (mode) {
       case 'linear3d': ctrl = buildLinear3DScene(scene, pal); break;
@@ -142,8 +176,13 @@ export function ThreeStage({
       case 'integral3d': ctrl = buildIntegral3DScene(scene, pal, dpr); break;
       case 'quadratic3d': ctrl = buildQuadratic3DScene(scene, pal); break;
       case 'pi3d': ctrl = buildPi3DScene(scene, pal); break;
+      case 'derivative3d': ctrl = buildDerivative3DScene(scene, pal); break;
+      case 'root3d': ctrl = buildRoot3DScene(scene, pal); break;
+      case 'extremum3d': ctrl = buildExtremum3DScene(scene, pal); break;
+      case 'base3d': ctrl = buildBase3DScene(scene, pal); break;
     }
 
+    defaultOrbitRef.current = { ...ctrl.defaultOrbit };
     orbit.current.yaw = ctrl.defaultOrbit.yaw;
     orbit.current.pitch = ctrl.defaultOrbit.pitch;
     orbit.current.dist = ctrl.defaultOrbit.dist;
@@ -152,57 +191,52 @@ export function ThreeStage({
     orbit.current.targetDist = ctrl.defaultOrbit.dist;
     orbit.current.autoOrbit = true;
 
-    // Shared deep-space nebula dome & circular diffraction bokeh stars
     const nebula = createNebulaDome(isPaper, ctrl.accentHex);
     scene.add(nebula.mesh);
 
     const stars = createBokehStarfield({
-      count: isPaper ? 280 : 1200,
+      count: isPaper ? 240 : 1200,
       radius: 34,
       colors: isPaper
         ? [0x1d4ed8, 0xd9480f, 0x0d9488]
         : [0x5ce1ff, 0xffd180, 0x5ef2c4, 0xff9ac4, 0xe8f3ff],
       isPaper,
       dpr,
-      sizeScale: isPaper ? 0.6 : 0.88
+      sizeScale: isPaper ? 0.55 : 0.88
     });
     scene.add(stars.points);
 
-    const floor = ctrl.needsFloor ? createInfiniteFloorGrid(isPaper, ctrl.accentHex) : null;
-    if (floor) scene.add(floor.mesh);
+    const mirrorFloor = ctrl.needsFloor ? createObsidianMirrorFloor(isPaper, ctrl.accentHex) : null;
+    if (mirrorFloor) {
+      mirrorFloor.group.position.y = ctrl.floorY ?? -0.02;
+      scene.add(mirrorFloor.group);
+    }
 
-    // Subtle key & rim lights complementing PBR RoomEnvironment IBL
-    const keyLight = new THREE.DirectionalLight(0xfff5e0, isPaper ? 1.4 : 1.1);
+    const keyLight = new THREE.DirectionalLight(0xfff5e0, isPaper ? 1.4 : 1.25);
     keyLight.position.set(8, 12, 8);
-    const rimLight = new THREE.DirectionalLight(0x6bdcff, isPaper ? 0.5 : 0.9);
+    const rimLight = new THREE.DirectionalLight(0x6bdcff, isPaper ? 0.5 : 1.0);
     rimLight.position.set(-10, 6, -8);
     scene.add(keyLight, rimLight);
 
-    // Selective HDR Bloom + Cinematic Chromatic Aberration / Vignette / Grain
+    // Disable bloom on high3d & linear3d so holographic digit shards & glass planes stay razor-sharp
     const bloomStrength =
-      mode === 'e3d' ? 0.28 :
-      mode === 'matrix3d' ? 0.22 :
-      mode === 'integral3d' || mode === 'quadratic3d' || mode === 'pi3d' ? 0.24 :
-      0.0;
+      mode === 'linear3d' || mode === 'high3d' ? 0.0 :
+      mode === 'e3d' || mode === 'extremum3d' ? 0.34 : 0.28;
     const cinema = bloomStrength > 0
       ? createCinemaComposer(renderer, scene, camera, w0, h0, dpr, {
           isPaper,
           bloomStrength,
-          bloomRadius: 0.34,
-          bloomThreshold: 0.78,
+          bloomRadius: 0.38,
+          bloomThreshold: 0.74,
           chroma: 0.0012,
-          vignette: 0.22,
+          vignette: 0.26,
           grain: 0.012
         })
       : null;
 
-    // Gentle framing shift so hero sculpture centers in the clear aperture between floating HUD panels
     const applyCameraOffset = (w: number, h: number, ox: number) => {
-      if (Math.abs(ox) < 2) {
-        camera.clearViewOffset();
-      } else {
-        camera.setViewOffset(w, h, -ox, 0, w, h);
-      }
+      if (Math.abs(ox) < 2) camera.clearViewOffset();
+      else camera.setViewOffset(w, h, -ox, 0, w, h);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
     };
@@ -220,14 +254,13 @@ export function ThreeStage({
       const cw = container.clientWidth || w0;
       const ch = container.clientHeight || h0;
 
-      // Smoothly ease aperture center when floating panels expand/collapse
       if (Math.abs(offsetRef.current - curOffsetX) > 0.5) {
         curOffsetX += (offsetRef.current - curOffsetX) * 0.14;
         applyCameraOffset(cw, ch, curOffsetX);
       }
 
       if (!reduced && orbit.current.autoOrbit && !orbit.current.dragging) {
-        orbit.current.targetYaw += mode === 'e3d' || mode === 'high3d' ? 0.0014 : 0.002;
+        orbit.current.targetYaw += mode === 'e3d' || mode === 'high3d' ? 0.0016 : 0.0022;
       }
 
       orbit.current.yaw += (orbit.current.targetYaw - orbit.current.yaw) * 0.12;
@@ -236,7 +269,7 @@ export function ThreeStage({
 
       nebula.tick(t, 0.04);
       stars.material.uniforms.uTime.value = t;
-      stars.points.rotation.y = reduced ? 0 : t * 0.015;
+      stars.points.rotation.y = reduced ? 0 : t * 0.014;
 
       ctrl.update(t, payloadRef.current, camera, lookTarget);
 
@@ -277,7 +310,7 @@ export function ThreeStage({
       orbit.current.lastX = e.clientX;
       orbit.current.lastY = e.clientY;
       orbit.current.targetYaw -= dx * 0.008;
-      orbit.current.targetPitch = clamp(orbit.current.targetPitch + dy * 0.007, -1.25, 1.38);
+      orbit.current.targetPitch = clamp(orbit.current.targetPitch + dy * 0.007, -0.35, 1.42);
     };
     const onUp = () => {
       orbit.current.dragging = false;
@@ -288,9 +321,9 @@ export function ThreeStage({
       orbit.current.targetDist = clamp(orbit.current.targetDist * (e.deltaY > 0 ? 1.09 : 0.92), 4.2, 26);
     };
     const onDbl = () => {
-      orbit.current.targetYaw = ctrl.defaultOrbit.yaw;
-      orbit.current.targetPitch = ctrl.defaultOrbit.pitch;
-      orbit.current.targetDist = ctrl.defaultOrbit.dist;
+      orbit.current.targetYaw = defaultOrbitRef.current.yaw;
+      orbit.current.targetPitch = defaultOrbitRef.current.pitch;
+      orbit.current.targetDist = defaultOrbitRef.current.dist;
       orbit.current.autoOrbit = true;
     };
 
@@ -324,7 +357,7 @@ export function ThreeStage({
       ctrl.dispose();
       nebula.dispose();
       stars.dispose();
-      if (floor) floor.dispose();
+      if (mirrorFloor) mirrorFloor.dispose();
       if (cinema) cinema.dispose();
       if (env) env.dispose();
       renderer.dispose();
@@ -337,6 +370,6 @@ export function ThreeStage({
   }
 
   return (
-    <div ref={containerRef} className="relative h-full w-full select-none" aria-label="WebGL2 三维星穹剧场" />
+    <div ref={containerRef} className="relative h-full w-full select-none" aria-label="WebGL2 镜面三维数学博物馆" />
   );
 }

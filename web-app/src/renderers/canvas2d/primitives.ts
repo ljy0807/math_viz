@@ -171,6 +171,17 @@ export function drawGridAndAxes(
   ctx.strokeStyle = palette.gridMajor;
   ctx.strokeRect(region.left, region.top, region.width, region.height);
 
+  // Precision optical viewfinder L-brackets framing the 4 corners
+  const bLen = 14;
+  ctx.strokeStyle = withAlpha(palette.curve, palette.isPaper ? 0.55 : 0.72);
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(region.left, region.top + bLen); ctx.lineTo(region.left, region.top); ctx.lineTo(region.left + bLen, region.top);
+  ctx.moveTo(region.right - bLen, region.top); ctx.lineTo(region.right, region.top); ctx.lineTo(region.right, region.top + bLen);
+  ctx.moveTo(region.left, region.bottom - bLen); ctx.lineTo(region.left, region.bottom); ctx.lineTo(region.left + bLen, region.bottom);
+  ctx.moveTo(region.right - bLen, region.bottom); ctx.lineTo(region.right, region.bottom); ctx.lineTo(region.right, region.bottom - bLen);
+  ctx.stroke();
+
   ctx.strokeStyle = palette.axisLine;
   ctx.lineWidth = 1.3;
   if (ymin <= 0 && ymax >= 0) {

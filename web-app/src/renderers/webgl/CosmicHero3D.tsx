@@ -2,118 +2,228 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { invokeFields } from '../../engine/wasmClient';
 import type { ThemeMode } from '../../types/math';
-import {
-  createBokehStarfield,
-  createCinemaComposer,
-  createCinemaEnvironment,
-  createNebulaDome
-} from './cinemaKit';
 
 interface CosmicHero3DProps {
   theme: ThemeMode;
+  boost?: boolean;
 }
 
-const PLASMA_CORE_VERT = `
-uniform float uTime;
-varying vec3 vNormalW;
-varying vec3 vPosW;
-varying float vDisp;
+const BH_VERT = `
+varying vec2 vUv;
 void main() {
-  float w1 = sin(position.x * 4.2 + uTime * 1.45) * cos(position.y * 3.8 - uTime * 1.15);
-  float w2 = sin(position.z * 5.1 + uTime * 0.92 + position.x * 2.3);
-  vDisp = w1 * 0.55 + w2 * 0.45;
-  vec3 displaced = position + normal * (vDisp * 0.048);
-  vec4 wp = modelMatrix * vec4(displaced, 1.0);
-  vPosW = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
-
-const PLASMA_CORE_FRAG = `
-uniform float uTime;
-uniform float uPaper;
-varying vec3 vNormalW;
-varying vec3 vPosW;
-varying float vDisp;
-void main() {
-  vec3 v = normalize(cameraPosition - vPosW);
-  float ndv = clamp(abs(dot(normalize(vNormalW), v)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndv, 2.1);
-
-  float fil = sin(vPosW.x * 6.5 + uTime * 1.6 + vDisp * 3.2) * cos(vPosW.y * 5.8 - uTime * 1.2);
-  float filMask = smoothstep(-0.2, 0.85, fil);
-
-  if (uPaper > 0.5) {
-    vec3 base = mix(vec3(0.95, 0.86, 0.78), vec3(0.85, 0.28, 0.06), fresnel * 0.65);
-    vec3 accent = vec3(0.11, 0.30, 0.84);
-    vec3 col = mix(base, accent, filMask * 0.28 * fresnel);
-    gl_FragColor = vec4(col, 0.78);
-    return;
-  }
-
-  vec3 horizon = vec3(0.02, 0.04, 0.11);
-  vec3 sapphire = vec3(0.09, 0.36, 0.78);
-  vec3 cyan = vec3(0.36, 0.88, 1.0);
-  vec3 gold = vec3(1.0, 0.82, 0.50);
-
-  vec3 col = mix(horizon, sapphire, smoothstep(0.05, 0.7, 1.0 - ndv));
-  col = mix(col, mix(cyan, gold, filMask), fresnel * 0.92 + filMask * 0.28);
-  col += gold * pow(fresnel, 3.2) * 0.95;
-  gl_FragColor = vec4(col, 0.95);
-}
-`;
-
-const DISK_VERT = `
-varying vec2 vLocal;
-void main() {
-  vLocal = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const DISK_FRAG = `
-uniform float uTime;
-uniform float uPaper;
-varying vec2 vLocal;
-void main() {
-  float r = length(vLocal);
-  float u = clamp((r - 1.32) / 1.48, 0.0, 1.0);
-  float ang = atan(vLocal.y, vLocal.x);
-
-  float spiralA = sin(ang * 3.0 - r * 7.5 + uTime * 1.45) * 0.5 + 0.5;
-  float spiralB = cos(ang * 5.0 + r * 4.8 - uTime * 0.95) * 0.5 + 0.5;
-  float rings = sin(r * 19.0 - uTime * 1.8) * 0.5 + 0.5;
-
-  float edgeFade = smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.12, u);
-  float streak = mix(spiralA, spiralB, 0.45) * (0.65 + 0.35 * rings);
-
-  if (uPaper > 0.5) {
-    vec3 col = mix(vec3(0.85, 0.28, 0.06), vec3(0.11, 0.31, 0.85), u);
-    gl_FragColor = vec4(col, edgeFade * streak * 0.32);
-    return;
-  }
-
-  vec3 innerGold = vec3(1.0, 0.86, 0.55);
-  vec3 midRose = vec3(1.0, 0.52, 0.72);
-  vec3 outerCyan = vec3(0.32, 0.86, 1.0);
-  vec3 col = mix(innerGold, mix(midRose, outerCyan, smoothstep(0.35, 0.95, u)), smoothstep(0.05, 0.8, u));
-  float alpha = edgeFade * (0.28 + 0.72 * streak) * 0.82;
-  gl_FragColor = vec4(col * (0.95 + 0.55 * (1.0 - u) * streak), alpha);
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `;
 
 /**
- * Act I · Gargantua Mathematical Singularity (WebGL2 HDR Cinema)
- * - 3,600 circular diffraction bokeh stars shaped by real C++ pi & e constants
- * - Turbulent GLSL plasma singularity core + swirling equatorial accretion disk
- * - 3 sculpted PBR metallic armillary rings (RoomEnvironment IBL) + inscribed polygons + gliding photons
- * - Interactive click shockwave rippling outward across space-time
+ * True Real-Time 32-Step Analytic Schwarzschild Gravitational-Lensing Black Hole GLSL Shader:
+ * - Obsidian Mode: bends light rays over the top AND under the bottom of the event horizon,
+ *   rendering a relativistic Doppler-beamed golden-white-amber accretion disk, blazing Einstein
+ *   photon ring, deflected deep-space stars & click lensing shockwave!
+ * - Paper Mode: Sunlit Architectural Solar-Eclipse & Molten-Copper Optical Astrolabe!
  */
-export function CosmicHero3D({ theme }: CosmicHero3DProps) {
+const BH_FRAG = `
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec2 uMouse;
+uniform float uBoost;
+uniform float uShock;
+uniform float uPi;
+uniform float uE;
+uniform float uPaper;
+varying vec2 vUv;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float diskSwirl(vec2 xz, float r, float t) {
+  float a = atan(xz.y, xz.x);
+  float w1 = sin(a * (3.0 + floor(uE - 2.0)) - r * 4.6 + t * 1.15);
+  float w2 = cos(a * 5.0 + r * 6.8 - t * 0.78);
+  float w3 = sin(a * 2.0 - r * 11.2 + t * 1.55);
+  float rings = 0.55 + 0.45 * sin(r * 16.0 - t * 1.6);
+  return clamp((w1 * 0.42 + w2 * 0.34 + w3 * 0.24) * 0.5 + 0.5, 0.0, 1.0) * rings;
+}
+
+vec3 starField(vec3 dir, float t) {
+  vec2 uv = vec2(atan(dir.z, dir.x) * 0.15915 + 0.5, asin(clamp(dir.y, -1.0, 1.0)) * 0.31831 + 0.5);
+  vec2 cell = floor(uv * 110.0);
+  vec2 f = fract(uv * 110.0) - 0.5;
+  float h = hash21(cell);
+  float star = 0.0;
+  if (h > 0.962) {
+    vec2 sp = vec2(fract(h * 17.1) - 0.5, fract(h * 31.7) - 0.5) * 0.5;
+    float d = length(f - sp);
+    float tw = 0.65 + 0.35 * sin(t * 2.1 + h * 90.0);
+    star = smoothstep(0.11, 0.0, d) * tw * 1.4;
+  }
+  // Faint tilted velvet-indigo Milky Way band
+  float band = exp(-pow(dot(dir, normalize(vec3(0.32, 0.88, 0.34))) * 4.5, 2.0));
+  vec3 tint = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.86, 0.65), fract(h * 7.3));
+  return vec3(0.004, 0.008, 0.024) + band * vec3(0.024, 0.056, 0.13) + tint * star;
+}
+
+void main() {
+  vec2 aspect = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+  vec2 p = (vUv - 0.5) * 2.0 * aspect;
+
+  // Frame singularity cleanly between left headline and right identity monolith
+  float shiftX = uRes.x >= 960.0 ? -0.06 : 0.0;
+  vec2 sp = p - vec2(shiftX, 0.02);
+
+  if (uPaper > 0.5) {
+    float r = length(sp);
+    float ang = atan(sp.y, sp.x);
+    vec3 paper = mix(vec3(0.955, 0.942, 0.908), vec3(0.985, 0.978, 0.958), vUv.y);
+    // Subtle sunlit drafting compass rings & radial eclipse ticks
+    float tick = smoothstep(0.98, 1.0, cos(ang * 72.0)) * smoothstep(0.02, 0.0, abs(r - 0.72));
+    float ringA = smoothstep(0.005, 0.0, abs(r - 0.58));
+    float ringB = smoothstep(0.004, 0.0, abs(r - 0.76));
+    float ringC = smoothstep(0.003, 0.0, abs(r - 0.98));
+    float swirl = diskSwirl(sp * 4.0, r * 4.5, uTime * 0.45);
+    float corona = exp(-pow(max(r - 0.31, 0.0) * 5.2, 1.45)) * (0.55 + 0.45 * swirl);
+    float eclipseDisc = smoothstep(0.325, 0.295, r);
+    float photon = exp(-abs(r - 0.32) * 55.0);
+
+    vec3 col = paper;
+    col = mix(col, vec3(0.85, 0.32, 0.08), corona * 0.45 + tick * 0.32);
+    col = mix(col, vec3(0.11, 0.29, 0.80), ringA * 0.28 + ringB * 0.16 + ringC * 0.1);
+    col = mix(col, vec3(0.08, 0.11, 0.22), eclipseDisc * 0.92);
+    col += vec3(0.96, 0.58, 0.20) * photon * (0.65 + uBoost * 0.45);
+    // Crisp warm highlight inside eclipse disc
+    float innerRim = exp(-pow((r - 0.24) * 14.0, 2.0)) * eclipseDisc;
+    col += vec3(0.28, 0.48, 0.92) * innerRim * 0.28;
+    gl_FragColor = vec4(col, 1.0);
+    return;
+  }
+
+  // Interactive orbiting camera looking at the Gargantua Black Hole
+  float yaw = uMouse.x * 0.38 + sin(uTime * 0.11) * 0.08;
+  float pitch = 0.26 - uMouse.y * 0.24;
+  float camDist = 11.4 - uBoost * 0.55;
+  vec3 ro = vec3(
+    camDist * cos(pitch) * sin(yaw),
+    camDist * sin(pitch),
+    camDist * cos(pitch) * cos(yaw)
+  );
+  vec3 fwd = normalize(-ro);
+  vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
+  vec3 up = cross(fwd, right);
+
+  // Subtle camera roll so the accretion disk slices dynamically across the viewport
+  float roll = -0.22;
+  vec3 rR = right * cos(roll) + up * sin(roll);
+  vec3 rU = -right * sin(roll) + up * cos(roll);
+  vec3 rd = normalize(fwd * 1.95 + rR * sp.x + rU * sp.y);
+
+  // Relativistic click shockwave lensing ripple
+  if (uShock > 0.001 && uShock < 1.0) {
+    float waveR = uShock * 1.85;
+    float delta = length(sp) - waveR;
+    float env = exp(-delta * delta * 68.0) * (1.0 - uShock);
+    rd = normalize(rd + (rR * sp.x + rU * sp.y) * env * 0.24);
+  }
+
+  // 32-step Schwarzschild geodesic raymarch
+  vec3 pos = ro;
+  vec3 vel = rd;
+  vec3 accum = vec3(0.0);
+  float hitHorizon = 0.0;
+  float minR = 100.0;
+  float dt = 0.38;
+
+  for (int i = 0; i < 32; i++) {
+    float r2 = dot(pos, pos);
+    float r = sqrt(r2);
+    minR = min(minR, r);
+
+    if (r < 0.96) {
+      hitHorizon = 1.0;
+      break;
+    }
+
+    // Adaptive gravitational step (tight near photon sphere, fast far out)
+    dt = clamp(r * 0.14, 0.09, 0.62);
+    vec3 acc = -1.52 * pos / pow(r2 + 0.06, 1.5);
+    vel = normalize(vel + acc * dt);
+    vec3 nextPos = pos + vel * dt;
+
+    // Volumetric relativistic accretion disk crossing near y = 0
+    float crossY = (pos.y * nextPos.y <= 0.0) ? 1.0 : 0.0;
+    float distY = abs(pos.y);
+    if ((distY < 0.26 || crossY > 0.5) && r > 1.32 && r < 5.6) {
+      vec3 hitP = crossY > 0.5 ? mix(pos, nextPos, abs(pos.y) / max(abs(pos.y - nextPos.y), 1e-4)) : pos;
+      float hr = length(hitP.xz);
+      float bandFade = smoothstep(1.32, 1.68, hr) * smoothstep(5.6, 2.05, hr);
+      float thickFade = crossY > 0.5 ? 1.0 : exp(-distY * 14.0);
+      float swirl = diskSwirl(hitP.xz, hr, uTime * (1.0 + uBoost * 0.35));
+
+      // Relativistic Doppler beaming (approaching left side blazes hotter!)
+      vec3 tangent = normalize(vec3(-hitP.z, 0.0, hitP.x));
+      float doppler = clamp(dot(tangent, -vel) * 0.62 + 1.08, 0.42, 1.85);
+
+      float innerHot = smoothstep(3.6, 1.4, hr);
+      vec3 innerWhiteGold = vec3(1.0, 0.93, 0.76);
+      vec3 midAmber = vec3(1.0, 0.62, 0.24);
+      vec3 outerSapphire = vec3(0.18, 0.56, 0.98);
+      vec3 dCol = mix(outerSapphire, mix(midAmber, innerWhiteGold, innerHot), smoothstep(0.12, 0.78, innerHot * 0.8 + swirl * 0.35));
+
+      float weight = bandFade * thickFade * (0.28 + 0.72 * swirl) * doppler * (crossY > 0.5 ? 0.56 : 0.16);
+      accum += dCol * weight * (1.0 + uBoost * 0.45);
+    }
+
+    pos = nextPos;
+    if (r > 18.0) break;
+  }
+
+  // Razor-sharp glowing Einstein Photon Ring hugging the Schwarzschild shadow
+  float photonRing = exp(-pow((minR - 1.46) * 14.0, 2.0)) * (1.0 - hitHorizon * 0.25);
+  float innerRim = exp(-pow((minR - 1.24) * 18.0, 2.0)) * (1.0 - hitHorizon);
+  vec3 bg = hitHorizon > 0.5 ? vec3(0.0) : starField(vel, uTime);
+
+  vec3 col = bg + accum;
+  col += vec3(1.0, 0.88, 0.62) * photonRing * (0.72 + uBoost * 0.58);
+  col += vec3(0.45, 0.86, 1.0) * innerRim * 0.42;
+
+  // Delicate mathematical calibration arc overlay (pure CSS/shader precision, zero hula-hoops!)
+  float rScreen = length(sp);
+  float angS = atan(sp.y, sp.x);
+  float calTick = smoothstep(0.985, 1.0, cos(angS * 64.0)) * smoothstep(0.014, 0.0, abs(rScreen - 0.84));
+  float calArc = smoothstep(0.0022, 0.0, abs(rScreen - 0.84)) * smoothstep(0.15, 0.75, sin(angS * 2.0 + uTime * 0.12));
+  col += vec3(0.36, 0.82, 1.0) * (calTick * 0.26 + calArc * 0.16);
+
+  // Subtle click shockwave glow
+  if (uShock > 0.001 && uShock < 1.0) {
+    float waveR = uShock * 1.85;
+    float env = exp(-pow((rScreen - waveR) * 28.0, 2.0)) * (1.0 - uShock);
+    col += vec3(0.46, 0.88, 1.0) * env * 0.55;
+  }
+
+  // ACES filmic tone curve + gentle cinema vignette
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  float vig = smoothstep(1.9, 0.35, length(p));
+  col *= mix(0.68, 1.0, vig);
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+/**
+ * Act I · True Real-Time GLSL Raymarched Interstellar Black Hole Singularity
+ * Shapes Doppler accretion swirl from real C++ pi & e constants, supports pointer parallax,
+ * CTA hover photon-ring boost, and click lensing shockwave.
+ */
+export function CosmicHero3D({ theme, boost = false }: CosmicHero3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mouseRef = useRef({ tx: 0, ty: 0, x: 0, y: 0 });
+  const boostRef = useRef({ target: 0, cur: 0 });
   const shockRef = useRef({ active: false, t: 0 });
+  boostRef.current.target = boost ? 1 : 0;
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
@@ -146,19 +256,16 @@ export function CosmicHero3D({ theme }: CosmicHero3DProps) {
 
     let renderer: THREE.WebGLRenderer | null = null;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
     } catch {
       return;
     }
 
     const w0 = window.innerWidth;
     const h0 = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setSize(w0, h0);
-    renderer.setClearColor(new THREE.Color(isPaper ? '#F6F3EA' : '#030712'), 1);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isPaper ? 1.0 : 0.96;
 
     host.innerHTML = '';
     const canvas = renderer.domElement;
@@ -168,212 +275,26 @@ export function CosmicHero3D({ theme }: CosmicHero3DProps) {
     host.appendChild(canvas);
 
     const scene = new THREE.Scene();
-    const env = createCinemaEnvironment(renderer);
-    if (env) scene.environment = env.envMap;
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    const camera = new THREE.PerspectiveCamera(44, w0 / Math.max(1, h0), 0.1, 140);
-    camera.position.set(0.35, 1.45, 11.2);
-
-    const cinema = createCinemaComposer(renderer, scene, camera, w0, h0, dpr, {
-      isPaper,
-      bloomStrength: 0.34,
-      bloomRadius: 0.42,
-      bloomThreshold: 0.76,
-      chroma: 0.0015,
-      vignette: 0.24,
-      grain: 0.014
-    });
-
-    const disposables: { dispose: () => void }[] = [];
-    const track = <T extends { dispose: () => void }>(d: T): T => {
-      disposables.push(d);
-      return d;
-    };
-
-    const nebula = createNebulaDome(isPaper, isPaper ? 0xd9480f : 0x3b82f6);
-    scene.add(nebula.mesh);
-
-    const orrery = new THREE.Group();
-    orrery.position.set(w0 >= 960 ? -0.1 : 0, 0.06, 0);
-    scene.add(orrery);
-
-    // ---- 1. 3,600 Circular Diffraction Bokeh Spiral Galaxy (C++ pi & e) ----
-    const starCount = isPaper ? 1200 : 3400;
-    const starPos = new Float32Array(starCount * 3);
-    const starCol = new Float32Array(starCount * 3);
-    const starSize = new Float32Array(starCount);
-    const palHex = isPaper
-      ? [0xd9480f, 0x1d4ed8, 0x0d9488, 0x64748b]
-      : [0xffd180, 0x5ce1ff, 0x5ef2c4, 0xff9ac4, 0xe8f3ff];
-    const tmpC = new THREE.Color();
-
-    for (let i = 0; i < starCount; i++) {
-      const arm = i % 3;
-      const frac = Math.pow(i / starCount, 0.74);
-      const radius = i < starCount * 0.25 ? 6 + ((i * 37.13) % 24) : 1.6 + frac * 12.2;
-      const spin = radius * (0.48 + (eVal - 2.5) * 0.26);
-      const angle = (arm * Math.PI * 2) / 3 + spin + Math.sin(i * 12.9898) * (i < starCount * 0.25 ? Math.PI : 0.62);
-      const spreadY = i < starCount * 0.25 ? ((i * 17.3) % 18) - 9 : Math.cos(i * 7.7) * (0.38 + radius * 0.11);
-      starPos[i * 3] = Math.cos(angle) * radius;
-      starPos[i * 3 + 1] = spreadY;
-      starPos[i * 3 + 2] = Math.sin(angle) * radius;
-
-      tmpC.setHex(palHex[i % palHex.length]);
-      starCol[i * 3] = tmpC.r;
-      starCol[i * 3 + 1] = tmpC.g;
-      starCol[i * 3 + 2] = tmpC.b;
-      starSize[i] = i % 19 === 0 ? 0.34 : 0.09 + ((i * 13) % 10) * 0.015;
-    }
-
-    const galaxy = createBokehStarfield({
-      count: starCount,
-      radius: 14,
-      colors: palHex,
-      isPaper,
-      dpr,
-      sizeScale: isPaper ? 0.65 : 1.0,
-      customPositions: starPos,
-      customColors: starCol,
-      customSizes: starSize
-    });
-    galaxy.points.rotation.x = 0.28;
-    galaxy.points.rotation.z = -0.15;
-    orrery.add(galaxy.points);
-
-    // ---- 2. Turbulent Plasma Singularity Core + Accretion Disk ----
-    const coreGeo = track(new THREE.SphereGeometry(1.06, 56, 56));
-    const coreMat = track(
-      new THREE.ShaderMaterial({
-        vertexShader: PLASMA_CORE_VERT,
-        fragmentShader: PLASMA_CORE_FRAG,
-        uniforms: {
-          uTime: { value: 0 },
-          uPaper: { value: isPaper ? 1.0 : 0.0 }
-        },
-        transparent: true
-      })
-    );
-    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-    const coreWire = new THREE.LineSegments(
-      track(new THREE.WireframeGeometry(track(new THREE.IcosahedronGeometry(1.16, 1)))),
-      track(new THREE.LineBasicMaterial({ color: isPaper ? 0xd9480f : 0xffd180, transparent: true, opacity: isPaper ? 0.26 : 0.34 }))
-    );
-    const coronaMesh = new THREE.Mesh(
-      track(new THREE.SphereGeometry(1.36, 36, 36)),
-      track(
-        new THREE.ShaderMaterial({
-          side: THREE.BackSide,
-          transparent: true,
-          depthWrite: false,
-          blending: isPaper ? THREE.NormalBlending : THREE.AdditiveBlending,
-          uniforms: { uColor: { value: new THREE.Color(isPaper ? 0xd9480f : 0xffcf7a) } },
-          vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-          fragmentShader: `uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float r = pow(clamp(1.0 - abs(dot(vN,vV)),0.0,1.0), 2.8); gl_FragColor = vec4(uColor, r * ${isPaper ? '0.16' : '0.45'}); }`
-        })
-      )
-    );
-    const diskGeo = track(new THREE.RingGeometry(1.32, 2.8, 96, 2));
-    const diskMat = track(
-      new THREE.ShaderMaterial({
-        vertexShader: DISK_VERT,
-        fragmentShader: DISK_FRAG,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: isPaper ? THREE.NormalBlending : THREE.AdditiveBlending,
-        uniforms: {
-          uTime: { value: 0 },
-          uPaper: { value: isPaper ? 1.0 : 0.0 }
-        }
-      })
-    );
-    const diskMesh = new THREE.Mesh(diskGeo, diskMat);
-    diskMesh.rotation.set(-1.18, 0.22, 0.18);
-    orrery.add(coreMesh, coreWire, coronaMesh, diskMesh);
-
-    // ---- 3. PBR Metallic Armillary Rings + Inscribed Polygons + Gliding Photons ----
-    const ringConfigs = [
-      { r: 2.55, tube: 0.028, sides: 6, col: isPaper ? 0x1d4ed8 : 0x5ce1ff, rx: 0.56, ry: 0.22 },
-      { r: 3.45, tube: 0.034, sides: 12, col: isPaper ? 0xd9480f : 0xffd180, rx: -0.36, ry: 0.64 },
-      { r: 4.42, tube: 0.02, sides: 24, col: isPaper ? 0x0d9488 : 0x5ef2c4, rx: 0.28, ry: -0.44 }
-    ];
-    const ringGroups: THREE.Group[] = [];
-    const pulsePhotons: { mesh: THREE.Mesh; ringIdx: number; pts: THREE.Vector3[]; phase: number; speed: number }[] = [];
-    const nodeGeo = track(new THREE.SphereGeometry(0.068, 16, 16));
-    const pulseGeo = track(new THREE.SphereGeometry(0.056, 14, 14));
-
-    ringConfigs.forEach((cfg, rIdx) => {
-      const grp = new THREE.Group();
-      grp.rotation.set(cfg.rx, cfg.ry, 0);
-
-      const torus = new THREE.Mesh(
-        track(new THREE.TorusGeometry(cfg.r, cfg.tube, 20, 128)),
-        track(
-          new THREE.MeshPhysicalMaterial({
-            color: cfg.col,
-            metalness: isPaper ? 0.45 : 0.88,
-            roughness: 0.18,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.12,
-            emissive: new THREE.Color(cfg.col),
-            emissiveIntensity: isPaper ? 0.08 : 0.28
-          })
-        )
-      );
-      grp.add(torus);
-
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= cfg.sides; i++) {
-        const a = (i / cfg.sides) * Math.PI * 2;
-        pts.push(new THREE.Vector3(Math.cos(a) * cfg.r, Math.sin(a) * cfg.r, 0));
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+    const quadMat = new THREE.ShaderMaterial({
+      vertexShader: BH_VERT,
+      fragmentShader: BH_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uRes: { value: new THREE.Vector2(w0, h0) },
+        uTime: { value: 0 },
+        uMouse: { value: new THREE.Vector2(0, 0) },
+        uBoost: { value: 0 },
+        uShock: { value: 0 },
+        uPi: { value: piVal },
+        uE: { value: eVal },
+        uPaper: { value: isPaper ? 1.0 : 0.0 }
       }
-      grp.add(
-        new THREE.Line(
-          track(new THREE.BufferGeometry().setFromPoints(pts)),
-          track(new THREE.LineBasicMaterial({ color: cfg.col, transparent: true, opacity: isPaper ? 0.34 : 0.56 }))
-        )
-      );
-
-      const vMat = track(
-        new THREE.MeshPhysicalMaterial({
-          color: cfg.col,
-          emissive: new THREE.Color(cfg.col),
-          emissiveIntensity: isPaper ? 0.15 : 0.85,
-          metalness: 0.6,
-          roughness: 0.18
-        })
-      );
-      for (let i = 0; i < cfg.sides; i++) {
-        const node = new THREE.Mesh(nodeGeo, vMat);
-        node.position.copy(pts[i]);
-        grp.add(node);
-      }
-
-      // 4 animated photon pulses gliding continuously along polygon edges
-      const pMat = track(new THREE.MeshBasicMaterial({ color: isPaper ? cfg.col : 0xffffff }));
-      for (let k = 0; k < 4; k++) {
-        const pm = new THREE.Mesh(pulseGeo, pMat);
-        grp.add(pm);
-        pulsePhotons.push({ mesh: pm, ringIdx: rIdx, pts, phase: k * 0.25, speed: 0.065 + rIdx * 0.014 });
-      }
-
-      orrery.add(grp);
-      ringGroups.push(grp);
     });
-
-    // ---- 4. Interactive Click Shockwave Ring ----
-    const shockMat = track(
-      new THREE.MeshBasicMaterial({
-        color: isPaper ? 0xd9480f : 0x7be8ff,
-        transparent: true,
-        opacity: 0,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: isPaper ? THREE.NormalBlending : THREE.AdditiveBlending
-      })
-    );
-    const shockRing = new THREE.Mesh(track(new THREE.RingGeometry(0.92, 1.0, 96)), shockMat);
-    orrery.add(shockRing);
+    scene.add(new THREE.Mesh(quadGeo, quadMat));
 
     let raf = 0;
     const t0 = performance.now();
@@ -382,54 +303,22 @@ export function CosmicHero3D({ theme }: CosmicHero3DProps) {
       const t = reduced ? 1.4 : Math.max(0, (now - t0) * 0.001);
       mouseRef.current.x += (mouseRef.current.tx - mouseRef.current.x) * 0.05;
       mouseRef.current.y += (mouseRef.current.ty - mouseRef.current.y) * 0.05;
-
-      nebula.tick(t);
-      galaxy.material.uniforms.uTime.value = t;
-      galaxy.points.rotation.y = t * (0.042 + (piVal - 3.0) * 0.075);
-
-      coreMat.uniforms.uTime.value = t;
-      diskMat.uniforms.uTime.value = t;
-      coreMesh.rotation.y = t * 0.2;
-      coreWire.rotation.y = -t * 0.14;
-      coreWire.rotation.x = t * 0.09;
-
-      ringGroups.forEach((grp, idx) => {
-        const sgn = idx % 2 === 0 ? 1 : -1;
-        grp.rotation.z = t * (0.08 + idx * 0.025) * sgn;
-      });
-
-      pulsePhotons.forEach((p) => {
-        const mod = (((t * p.speed + p.phase) % 1.0) + 1.0) % 1.0;
-        const u = mod * (p.pts.length - 1);
-        const i0 = Math.min(p.pts.length - 2, Math.max(0, Math.floor(u)));
-        const frac = u - i0;
-        p.mesh.position.lerpVectors(p.pts[i0], p.pts[i0 + 1], frac);
-      });
+      boostRef.current.cur += (boostRef.current.target - boostRef.current.cur) * 0.08;
 
       if (shockRef.current.active) {
         shockRef.current.t += 0.022;
-        const s = shockRef.current.t;
-        if (s >= 1) {
+        if (shockRef.current.t >= 1) {
           shockRef.current.active = false;
-          shockMat.opacity = 0;
-        } else {
-          const eased = 1 - Math.pow(1 - s, 3);
-          shockRing.scale.setScalar(1.1 + eased * 6.5);
-          shockRing.lookAt(camera.position);
-          shockMat.opacity = (1 - s) * 0.65;
+          shockRef.current.t = 0;
         }
       }
 
-      camera.position.x = 0.35 + mouseRef.current.x * 1.15;
-      camera.position.y = 1.45 - mouseRef.current.y * 0.72;
-      camera.lookAt(orrery.position.x * 0.45, 0.06, 0);
+      quadMat.uniforms.uTime.value = t;
+      quadMat.uniforms.uMouse.value.set(mouseRef.current.x, mouseRef.current.y);
+      quadMat.uniforms.uBoost.value = boostRef.current.cur;
+      quadMat.uniforms.uShock.value = shockRef.current.active ? shockRef.current.t : 0;
 
-      if (cinema) {
-        cinema.setTime(t);
-        cinema.composer.render();
-      } else {
-        renderer!.render(scene, camera);
-      }
+      renderer!.render(scene, camera);
       if (!reduced) raf = requestAnimationFrame(render);
     };
 
@@ -438,22 +327,16 @@ export function CosmicHero3D({ theme }: CosmicHero3DProps) {
     const onResize = () => {
       const nw = window.innerWidth;
       const nh = window.innerHeight;
-      camera.aspect = nw / Math.max(1, nh);
-      camera.updateProjectionMatrix();
       renderer!.setSize(nw, nh);
-      if (cinema) cinema.resize(nw, nh, dpr);
-      orrery.position.x = nw >= 960 ? -0.1 : 0;
+      quadMat.uniforms.uRes.value.set(nw, nh);
     };
     window.addEventListener('resize', onResize);
 
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
-      nebula.dispose();
-      galaxy.dispose();
-      disposables.forEach((d) => d.dispose());
-      if (cinema) cinema.dispose();
-      if (env) env.dispose();
+      quadGeo.dispose();
+      quadMat.dispose();
       renderer!.dispose();
     };
   }, [theme]);

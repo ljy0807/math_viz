@@ -29,11 +29,13 @@ import { buildLabModel, type ComputedLabModel } from '../engine/modelBuilder';
 import { drawLabStage } from '../renderers/canvas2d';
 import type { HoverPoint, InteractiveHandle, ViewTransform } from '../renderers/canvas2d/primitives';
 import { NebulaBackdrop } from '../renderers/webgl/NebulaBackdrop';
-import { ThreeStage, type ThreeMode } from '../renderers/webgl/ThreeStage';
+import { ThreeStage, type CameraPreset, type ThreeMode } from '../renderers/webgl/ThreeStage';
 import type {
   BigBatchResponse,
   BigIntStep,
+  DerivativeBatchResponse,
   EBatchResponse,
+  ExtremumBatchResponse,
   IntegralBatchResponse,
   LabId,
   LabParams,
@@ -41,9 +43,11 @@ import type {
   MatrixBatchResponse,
   PiBatchResponse,
   QuadraticBatchResponse,
+  RadixBatchResponse,
   SectorId,
   ThemeMode,
-  WasmTelemetry
+  WasmTelemetry,
+  ZeroBatchResponse
 } from '../types/math';
 import { copyText, exportCanvasPng, exportCsv, exportJson } from '../utils/export';
 import { clamp, formatBytes, readPalette } from '../utils/format';
@@ -154,10 +158,15 @@ export function LabWorkspace({
   const [prefer3D, setPrefer3D] = useState<Record<string, boolean>>({
     e: true,
     high: true,
+    pi: false,
     integral: false,
+    derivative: false,
+    root: false,
+    extremum: false,
     quadratic: false,
-    pi: false
+    base: false
   });
+  const [cameraCmd, setCameraCmd] = useState<{ preset: CameraPreset; nonce: number } | null>(null);
 
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -207,7 +216,8 @@ export function LabWorkspace({
   const stageOffsetX = (insetLeft - insetRight) * 0.5;
 
   const supports3DToggle =
-    labId === 'e' || labId === 'high' || labId === 'integral' || labId === 'quadratic' || labId === 'pi';
+    labId === 'e' || labId === 'high' || labId === 'integral' || labId === 'quadratic' ||
+    labId === 'pi' || labId === 'derivative' || labId === 'root' || labId === 'extremum' || labId === 'base';
 
   const threeMode: ThreeMode | null = useMemo(() => {
     if (model.error) return null;
@@ -218,6 +228,10 @@ export function LabWorkspace({
     if (labId === 'integral' && prefer3D.integral) return 'integral3d';
     if (labId === 'quadratic' && prefer3D.quadratic) return 'quadratic3d';
     if (labId === 'pi' && prefer3D.pi) return 'pi3d';
+    if (labId === 'derivative' && prefer3D.derivative) return 'derivative3d';
+    if (labId === 'root' && prefer3D.root) return 'root3d';
+    if (labId === 'extremum' && prefer3D.extremum) return 'extremum3d';
+    if (labId === 'base' && prefer3D.base) return 'base3d';
     return null;
   }, [labId, model.error, params.linear.n, params.linear.viewMode, params.matrix.n, params.matrix.viewMode, prefer3D]);
   const useThree = threeMode !== null;
@@ -455,6 +469,10 @@ export function LabWorkspace({
   const integralRes = (model.data as { response?: IntegralBatchResponse } | null)?.response;
   const quadRes = (model.data as { response?: QuadraticBatchResponse } | null)?.response;
   const piRes = (model.data as { response?: PiBatchResponse } | null)?.response;
+  const derivativeRes = (model.data as { response?: DerivativeBatchResponse } | null)?.response;
+  const rootRes = (model.data as { response?: ZeroBatchResponse } | null)?.response;
+  const extremumRes = (model.data as { response?: ExtremumBatchResponse } | null)?.response;
+  const baseRes = labId === 'base' ? ((model.data as RadixBatchResponse | null) ?? undefined) : undefined;
 
   return (
     <div ref={stageWrapRef} className="fixed inset-0 h-screen w-screen overflow-hidden text-[var(--ink)]">
@@ -493,9 +511,30 @@ export function LabWorkspace({
                 ? { response: piRes, activeIndex: frameIndex }
                 : undefined
             }
+            derivativeData={
+              threeMode === 'derivative3d' && derivativeRes
+                ? { response: derivativeRes, curve: model.curve, activeIndex: frameIndex }
+                : undefined
+            }
+            rootData={
+              threeMode === 'root3d' && rootRes
+                ? { response: rootRes, curve: model.curve, activeIndex: frameIndex }
+                : undefined
+            }
+            extremumData={
+              threeMode === 'extremum3d' && extremumRes
+                ? { response: extremumRes, curve: model.curve, activeIndex: frameIndex }
+                : undefined
+            }
+            baseData={
+              threeMode === 'base3d' && baseRes
+                ? { response: baseRes, activeIndex: frameIndex }
+                : undefined
+            }
             morphT={animPhase}
             palette={palette}
             stageOffsetX={stageOffsetX}
+            cameraCmd={cameraCmd}
             canvasRefOut={(el) => { threeCanvasRef.current = el; }}
           />
         ) : (
@@ -846,7 +885,29 @@ export function LabWorkspace({
         </div>
       )}
 
-      {/* Reset Zoom Pill */}
+      {/* Reset Zoom Pill (2D) or Compact Camera Preset Pill (3D) */}
+      {useThree && !model.error && (
+        <div
+          className="liquid-glass fixed z-20 hidden gap-1 rounded-xl p-1 sm:flex"
+          style={{ right: insetRight + 14, top: supports3DToggle ? 114 : 68 }}
+        >
+          {([
+            { id: 'orbit', label: '环绕' },
+            { id: 'top', label: '俯视' },
+            { id: 'reset', label: '复位' }
+          ] as { id: CameraPreset; label: string }[]).map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => setCameraCmd((c) => ({ preset: btn.id, nonce: (c?.nonce ?? 0) + 1 }))}
+              className="h-6 rounded-lg px-2 text-[10.5px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-elevated)] hover:text-[var(--ink)] transition-colors"
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {!useThree && (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) && (
         <button
           type="button"

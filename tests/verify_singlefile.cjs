@@ -106,6 +106,12 @@ async function run() {
   });
   await page.waitForTimeout(350);
   await shot(page, '03-pi-race-obsidian.png');
+  // 03b: Pi 3D Gold Astrolabe + Helical Leibniz Plasma Ribbon
+  await page.click('button:has-text("3D 星穹")');
+  await page.waitForTimeout(950);
+  await shot(page, '03b-pi-3d.png');
+  await page.click('button:has-text("2D 剖析")');
+  await page.waitForTimeout(300);
 
   // LIVE REACTIVITY 1: pi sides live input (NO Run click!) — 2*12*sin(pi/24) = 3.132628613
   await page.fill('input[aria-label="割圆边数 n"]', '12');
@@ -240,6 +246,12 @@ async function run() {
   await page.selectOption('select[aria-label="切换实验"]', 'base');
   await page.waitForTimeout(500);
   await shot(page, '12-base-circuit-obsidian.png');
+  // 12b: Base 3D Optical Photonic Dispersion Prism!
+  await page.click('button:has-text("3D 星穹")');
+  await page.waitForTimeout(950);
+  await shot(page, '12b-base-3d-prism.png');
+  await page.click('button:has-text("2D 剖析")');
+  await page.waitForTimeout(250);
 
   // 06: High precision 3D Infinite Digit Galaxy (52-digit preset!) + LIVE REACTIVITY 5
   await page.selectOption('select[aria-label="切换实验"]', 'high');
@@ -272,6 +284,12 @@ async function run() {
   await page.click('text=(x−1)⁴ 最大 [-10, 13]');
   await page.waitForTimeout(450);
   await shot(page, '15-extremum-beam.png');
+  // 15b: Extremum 3D Valley Ribbon + Volumetric God-Ray Pillar!
+  await page.click('button:has-text("3D 星穹")');
+  await page.waitForTimeout(950);
+  await shot(page, '15b-extremum-3d-godray.png');
+  await page.click('button:has-text("2D 剖析")');
+  await page.waitForTimeout(250);
 
   // 16: Matrix 2x2 cosmic emerald warped lattice
   await page.selectOption('select[aria-label="切换实验"]', 'matrix');

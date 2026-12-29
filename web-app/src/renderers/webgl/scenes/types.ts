@@ -3,13 +3,17 @@ import type {
   BigBatchResponse,
   BigIntStep,
   CurveData,
+  DerivativeBatchResponse,
   EBatchResponse,
+  ExtremumBatchResponse,
   IntegralBatchResponse,
   LinearBatchResponse,
   MatrixBatchResponse,
   PaletteColors,
   PiBatchResponse,
-  QuadraticBatchResponse
+  QuadraticBatchResponse,
+  RadixBatchResponse,
+  ZeroBatchResponse
 } from '../../../types/math';
 
 export type ThreeMode =
@@ -19,7 +23,11 @@ export type ThreeMode =
   | 'high3d'
   | 'integral3d'
   | 'quadratic3d'
-  | 'pi3d';
+  | 'pi3d'
+  | 'derivative3d'
+  | 'root3d'
+  | 'extremum3d'
+  | 'base3d';
 
 export interface ScenePayload {
   linearData?: LinearBatchResponse;
@@ -31,12 +39,17 @@ export interface ScenePayload {
   integralData?: { response: IntegralBatchResponse; curve?: CurveData; activeIndex: number };
   quadraticData?: { response: QuadraticBatchResponse; curve?: CurveData };
   piData?: { response: PiBatchResponse; activeIndex: number };
+  derivativeData?: { response: DerivativeBatchResponse; curve?: CurveData; activeIndex: number };
+  rootData?: { response: ZeroBatchResponse; curve?: CurveData; activeIndex: number };
+  extremumData?: { response: ExtremumBatchResponse; curve?: CurveData; activeIndex: number };
+  baseData?: { response: RadixBatchResponse; activeIndex: number };
   morphT: number;
   palette: PaletteColors;
 }
 
 export interface SceneController {
   needsFloor: boolean;
+  floorY?: number;
   accentHex: number;
   defaultOrbit: { yaw: number; pitch: number; dist: number };
   update: (t: number, payload: ScenePayload, camera: THREE.PerspectiveCamera, lookTarget: THREE.Vector3) => void;
